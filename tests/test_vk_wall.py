@@ -97,9 +97,9 @@ class VKWallTests(unittest.TestCase):
             self.assertNotIn("continuation", result.metadata)
 
     @patch("src.fetchers.vk_wall.requests.get")
-    def test_no_continuation_for_truncated_page(self, get):
-        get.return_value = response(self._guest_page())
-        data = json.loads(self.fetcher.fetch(URL, "json", {"limit": 1}).content)
+    def test_no_continuation_for_partly_unreadable_page(self, get):
+        get.return_value = response(self._guest_page([POSTS[0], {"id": 99}]))
+        data = self.fetcher.fetch(URL, "json").metadata
         self.assertIsNone(data["continuation"])
         self.assertEqual(data["pagination_status"], "unavailable")
 
@@ -218,15 +218,13 @@ class VKWallTests(unittest.TestCase):
         self.assertIn("author", posts[0])
 
     @patch("src.fetchers.vk_wall.requests.get")
-    def test_skip_pinned_keeps_chronological_copy_and_applies_before_limit(self, get):
+    def test_skip_pinned_keeps_chronological_copy(self, get):
         items = POSTS.copy()
         items[2] = {**items[2], "is_pinned": False}
         get.return_value = response(page(items))
         data = self.fetcher.fetch(URL, "json", {"skip_pinned": True}).metadata
         self.assertEqual([p["id"] for p in data["posts"]], [2, 3, 1, 4])
         self.assertFalse(any(p["is_pinned"] for p in data["posts"]))
-        data = self.fetcher.fetch(URL, "json", {"skip_pinned": True, "limit": 1}).metadata
-        self.assertEqual([p["id"] for p in data["posts"]], [2])
 
     @patch("src.fetchers.vk_wall.requests.get")
     def test_skip_pinned_keeps_page_continuation_even_if_no_posts_remain(self, get):
@@ -239,10 +237,7 @@ class VKWallTests(unittest.TestCase):
     @patch("src.fetchers.vk_wall.requests.get")
     def test_invalid_options(self, get):
         for options in (
-            {"limit": 0},
-            {"limit": -1},
-            {"limit": True},
-            {"limit": 1.5},
+            {"limit": 1},
             {"since": "2026-01-01T00:00:00Z"},
             {"skip_pinned": "true"},
             {"skip_pinned": 1},
@@ -252,15 +247,15 @@ class VKWallTests(unittest.TestCase):
         get.assert_not_called()
 
     @patch("src.fetchers.vk_wall.requests.get")
-    def test_page_limit_defaults_to_twenty(self, get):
+    def test_returns_entire_page_without_local_limit(self, get):
         items = [
             {"id": i, "owner_id": -123, "date": 1700000000, "text": str(i)}
             for i in range(1, 26)
         ]
         get.return_value = response(page(items, count=25))
         data = json.loads(self.fetcher.fetch(URL, "json").content)
-        self.assertEqual(len(data["posts"]), 20)
-        self.assertFalse(data["complete"])
+        self.assertEqual(len(data["posts"]), 25)
+        self.assertTrue(data["complete"])
         get.assert_called_once()
 
     @patch("src.fetchers.vk_wall.requests.get")
@@ -283,8 +278,8 @@ class VKWallTests(unittest.TestCase):
             client.analyze_url(URL)["available_fetchers"][0]["name"], "vk-wall"
         )
         self.assertIn("vk-wall", [f["name"] for f in client.list_fetchers("json")])
-        data = json.loads(client.fetch(URL, format="json", fetch_options={"limit": 1}))
-        self.assertEqual([p["id"] for p in data["posts"]], [3])
+        data = json.loads(client.fetch(URL, format="json", fetch_options={"skip_pinned": True}))
+        self.assertEqual([p["id"] for p in data["posts"]], [2, 1, 4])
 
     @patch("src.fetchers.vk_wall.requests.get")
     def test_personal_wall(self, get):

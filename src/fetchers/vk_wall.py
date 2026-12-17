@@ -332,9 +332,6 @@ class VKWallFetcher(BaseFetcher):
             is_special=True,
             supported_formats=["markdown", "text", "json"],
             config_options={
-                "limit": ConfigOption(
-                    default=20, description="Maximum number of posts"
-                ),
                 "continuation": ConfigOption(
                     default=None, description="Continuation object from the preceding JSON response"
                 ),
@@ -377,10 +374,7 @@ class VKWallFetcher(BaseFetcher):
             raise ValidationError("VK wall options must be a JSON object")
         options = fetch_options or {}
         if options.keys() - metadata.config_options.keys():
-            raise ValidationError("VK wall options must use limit, skip_pinned or continuation")
-        limit = options.get("limit", metadata.config_options["limit"].default)
-        if type(limit) is not int or limit <= 0:
-            raise ValidationError("limit must be a positive integer")
+            raise ValidationError("VK wall options must use skip_pinned or continuation")
         skip_pinned = options.get("skip_pinned", metadata.config_options["skip_pinned"].default)
         if type(skip_pinned) is not bool:
             raise ValidationError("skip_pinned must be a boolean")
@@ -436,14 +430,12 @@ class VKWallFetcher(BaseFetcher):
             not continuing
             and not unreadable
             and _integer(response.get("count")) == len(seen)
-            and len(posts) <= limit
         )
-        data = {"url": canonical_url, "posts": posts[:limit], "complete": complete}
+        data = {"url": canonical_url, "posts": posts, "complete": complete}
         if output_format == "json":
             next_cursor = _page_cursor(response.get("next_from"))
-            truncated = unreadable or len(posts) > limit
             if (
-                not truncated and next_cursor and context
+                not unreadable and next_cursor and context
                 and context["expires_at"] > datetime.now(UTC).timestamp()
                 and (not continuing or next_cursor != options["continuation"]["cursor"])
             ):
@@ -457,7 +449,7 @@ class VKWallFetcher(BaseFetcher):
                 end = complete or (
                     continuing and "next_from" in response and response["next_from"] in (None, "")
                 )
-                data["pagination_status"] = "end" if end and not truncated else "unavailable"
+                data["pagination_status"] = "end" if end and not unreadable else "unavailable"
         return FetchResult(
             content=self._format_output(data, output_format),
             url=canonical_url,
