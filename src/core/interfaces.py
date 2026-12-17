@@ -20,6 +20,9 @@ class BaseFetcher(ABC):
     caching automatically.
     """
 
+    # These options may be passed by the caller, but are not persistent settings.
+    request_only_options: frozenset[str] = frozenset()
+
     @property
     @abstractmethod
     def metadata(self) -> FetcherMetadata:

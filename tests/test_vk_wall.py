@@ -52,6 +52,93 @@ class VKWallTests(unittest.TestCase):
     def setUp(self):
         self.fetcher = VKWallFetcher()
 
+    def _guest_page(self):
+        initial = page().replace('"count": 100', '"count": 100, "next_from": "10"')
+        return initial + '<script>vk = {webToken: ' + json.dumps({
+            "access_token": "anonym.fixture-token",
+            "is_anonym": True,
+            "expired_at": 4102444800,
+        }) + '};</script>'
+
+    @patch("src.fetchers.vk_wall.requests.post")
+    @patch("src.fetchers.vk_wall.requests.get")
+    def test_round_trip_continuation_one_request_per_call(self, get, post):
+        get.return_value = response(self._guest_page())
+        first = json.loads(self.fetcher.fetch(URL, "json").content)
+        self.assertEqual(first["pagination_status"], "more")
+        self.assertEqual(first["continuation"]["cursor"], "10")
+        self.assertEqual(first["continuation"]["token"], "anonym.fixture-token")
+        get.assert_called_once()
+        self.assertFalse(get.call_args.kwargs["allow_redirects"])
+        post.assert_not_called()
+        post.return_value = response("")
+        post.return_value.json.return_value = {"response": {
+            "count": 100,
+            "items": [{"id": 7, "owner_id": -123, "text": "Next page"}],
+            "next_from": "opaque:page-3",
+        }}
+        following = json.loads(self.fetcher.fetch(URL, "json", {
+            "continuation": first["continuation"],
+        }).content)
+        self.assertEqual([x["id"] for x in following["posts"]], [7])
+        self.assertEqual(following["continuation"]["cursor"], "opaque:page-3")
+        self.assertEqual(following["continuation"]["token"], first["continuation"]["token"])
+        get.assert_called_once()
+        post.assert_called_once()
+        self.assertEqual(post.call_args.kwargs["data"]["start_from"], "10")
+        self.assertFalse(post.call_args.kwargs["allow_redirects"])
+
+    @patch("src.fetchers.vk_wall.requests.get")
+    def test_human_formats_do_not_return_guest_context(self, get):
+        get.return_value = response(self._guest_page())
+        for fmt in ("markdown", "text"):
+            result = self.fetcher.fetch(URL, fmt)
+            self.assertNotIn("anonym.fixture-token", result.content)
+            self.assertNotIn("continuation", result.metadata)
+
+    @patch("src.fetchers.vk_wall.requests.get")
+    def test_no_continuation_for_truncated_page(self, get):
+        get.return_value = response(self._guest_page())
+        data = json.loads(self.fetcher.fetch(URL, "json", {"limit": 1}).content)
+        self.assertIsNone(data["continuation"])
+        self.assertEqual(data["pagination_status"], "unavailable")
+
+    @patch("src.fetchers.vk_wall.requests.post")
+    @patch("src.fetchers.vk_wall.requests.get")
+    def test_continuation_expiry_and_wall_binding(self, get, post):
+        get.return_value = response(self._guest_page())
+        original = self.fetcher.fetch(URL, "json").metadata["continuation"]
+        for bad in ({}, None, "start", {**original, "expires_at": 1},
+                    {**original, "owner_id": -432}, {**original, "token": "private-token"}):
+            with self.subTest(bad=bad), self.assertRaises(CongetError):
+                self.fetcher.fetch(URL, "json", {"continuation": bad})
+        get.assert_called_once()
+        post.assert_not_called()
+
+    @patch("src.fetchers.vk_wall.requests.post")
+    @patch("src.fetchers.vk_wall.requests.get")
+    def test_continuation_end_and_repeated_cursor(self, get, post):
+        get.return_value = response(self._guest_page())
+        state = self.fetcher.fetch(URL, "json").metadata["continuation"]
+        item = {"id": 7, "owner_id": -123, "text": "Next page"}
+        post.return_value = response("")
+        for cursor, status in ((None, "end"), ("10", "unavailable")):
+            with self.subTest(cursor=cursor):
+                post.return_value.json.return_value = {"response": {
+                    "items": [item], "next_from": cursor,
+                }}
+                data = self.fetcher.fetch(URL, "json", {"continuation": state}).metadata
+                self.assertIsNone(data["continuation"])
+                self.assertEqual(data["pagination_status"], status)
+
+    @patch("src.core.interfaces.CacheManager")
+    @patch("src.fetchers.vk_wall.requests.get")
+    def test_json_continuation_is_never_cached(self, get, cache):
+        get.return_value = response(self._guest_page())
+        self.fetcher.fetch_with_cache(URL, "json", cache_ttl=3600)
+        get.assert_called_once()
+        cache.assert_not_called()
+
     def test_routing(self):
         for url in (
             URL,

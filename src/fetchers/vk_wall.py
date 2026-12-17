@@ -15,6 +15,9 @@ from src.core.interfaces import BaseFetcher
 from src.core.types import ConfigOption, FetcherMetadata, FetchResult
 
 VK_URL = "https://vk.ru"
+VK_WALL_API = "https://web.api.vk.ru/method/wall.get"
+VK_WEB_PARAMS = {"v": "5.291", "client_id": "6287487", "vk_platform": "web2"}
+WEB_TOKEN = re.compile(r'\bwebToken\s*:\s*(?=\{)')
 VK_HOSTS = {"vk.ru", "vk.com", "m.vk.ru", "m.vk.com", "www.vk.ru", "www.vk.com"}
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0",
@@ -261,8 +264,84 @@ def _author_names(response: dict[str, Any]) -> dict[int, str]:
     return names
 
 
+def _guest_token(value: Any) -> str | None:
+    if isinstance(value, str) and len(value) <= 4096 and re.fullmatch(
+        r"anonym\.[A-Za-z0-9_.-]+", value
+    ):
+        return value
+    return None
+
+
+def _page_cursor(value: Any) -> str | None:
+    if isinstance(value, str) and 0 < len(value) <= 512 and value.isprintable():
+        return value
+    return None
+
+
+def _wall_context(source: str) -> dict[str, Any]:
+    for match in WEB_TOKEN.finditer(source):
+        try:
+            payload, _ = json.JSONDecoder().raw_decode(source, match.end())
+        except json.JSONDecodeError:
+            continue
+        token = _guest_token(payload.get("access_token"))
+        expires_at = _integer(payload.get("expired_at"))
+        if payload.get("is_anonym") is True and token and expires_at is not None:
+            return {"token": token, "expires_at": expires_at}
+    return {}
+
+
+def _next_wall_page(
+    value: Any, path: str, expected_owner: int | None
+) -> tuple[int, dict[str, Any], dict[str, Any]]:
+    if not isinstance(value, dict):
+        raise ValidationError("VK continuation must be an object from the previous response")
+    owner = _integer(value.get("owner_id"))
+    cursor = _page_cursor(value.get("cursor"))
+    token = _guest_token(value.get("token"))
+    expires_at = _integer(value.get("expires_at"))
+    if not owner or not cursor or not token or expires_at is None:
+        raise ValidationError("Invalid VK continuation object")
+    if (expected_owner is not None and expected_owner != owner) or (
+        expected_owner is None and (owner > 0 or value.get("path") != path)
+    ):
+        raise ValidationError("VK continuation belongs to a different wall")
+    if expires_at <= datetime.now(UTC).timestamp():
+        raise ValidationError("VK continuation expired; request the first page again")
+    try:
+        page = requests.post(
+            VK_WALL_API,
+            params=VK_WEB_PARAMS,
+            headers=HEADERS,
+            data={
+                "domain": owner, "start_from": cursor, "count": 10,
+                "filter": "all", "extended": "1", "access_token": token,
+            },
+            timeout=45,
+            allow_redirects=False,
+        )
+        page.raise_for_status()
+        if page.status_code != 200:
+            raise FetchError("Unexpected HTTP status for VK continuation")
+        payload = page.json()
+    except (requests.RequestException, ValueError):
+        raise FetchError("Failed to fetch next VK wall page") from None
+    if not isinstance(payload, dict):
+        raise FetchError("VK returned an unreadable continuation response")
+    if "error" in payload:
+        error = payload["error"]
+        code = _integer(error.get("error_code")) if isinstance(error, dict) else None
+        raise FetchError(f"VK rejected the continuation (code {code})" if code else "VK rejected the continuation")
+    response = payload.get("response")
+    if not isinstance(response, dict) or not isinstance(response.get("items"), list):
+        raise FetchError("VK did not return posts for the next wall page")
+    return owner, response, {"token": token, "expires_at": expires_at}
+
+
 class VKWallFetcher(BaseFetcher):
-    """Extract public VK posts without an API token."""
+    """Extract one public VK page with no account login."""
+
+    request_only_options = frozenset({"continuation"})
 
     @property
     def metadata(self) -> FetcherMetadata:
@@ -275,6 +354,9 @@ class VKWallFetcher(BaseFetcher):
                 "limit": ConfigOption(
                     default=20, description="Maximum number of posts"
                 ),
+                "continuation": ConfigOption(
+                    default=None, description="Continuation object from the preceding JSON response"
+                ),
                 "since": ConfigOption(
                     default="",
                     description="Return posts strictly after ISO 8601 (UTC if no timezone) or Unix seconds",
@@ -285,6 +367,17 @@ class VKWallFetcher(BaseFetcher):
     def can_fetch(self, url: str) -> bool:
         """Recognize wall and community links without making a request."""
         return _vk_targets(url)[0] is not None
+
+    def fetch_with_cache(
+        self, url: str, output_format: str, cache_ttl: int = 0,
+        fetch_options: dict[str, Any] | None = None,
+    ) -> FetchResult:
+        # JSON can contain a short-lived guest token; continuation always needs a fresh page.
+        if output_format == "json" or (
+            isinstance(fetch_options, dict) and "continuation" in fetch_options
+        ):
+            return self.fetch(url, output_format, fetch_options)
+        return super().fetch_with_cache(url, output_format, cache_ttl, fetch_options)
 
     def fetch(
         self, url: str, output_format: str, fetch_options: dict[str, Any] | None = None
@@ -304,19 +397,26 @@ class VKWallFetcher(BaseFetcher):
             raise ValidationError("VK wall options must be a JSON object")
         options = fetch_options or {}
         if options.keys() - metadata.config_options.keys():
-            raise ValidationError("VK wall options must use limit or since")
+            raise ValidationError("VK wall options must use limit, since or continuation")
         limit = options.get("limit", metadata.config_options["limit"].default)
         if type(limit) is not int or limit <= 0:
             raise ValidationError("limit must be a positive integer")
         since = _since(options.get("since", metadata.config_options["since"].default))
 
         path, expected_owner = target
-        try:
-            page = requests.get(f"{VK_URL}/{path}", headers=HEADERS, timeout=45)
-            page.raise_for_status()
-        except requests.RequestException as exc:
-            raise FetchError(f"Failed to fetch VK wall: {exc}") from exc
-        owner, response = _wall_response(page.text, expected_owner)
+        continuing = "continuation" in options
+        if continuing:
+            owner, response, context = _next_wall_page(options["continuation"], path, expected_owner)
+        else:
+            try:
+                page = requests.get(f"{VK_URL}/{path}", headers=HEADERS, timeout=45, allow_redirects=False)
+                page.raise_for_status()
+                if page.status_code != 200:
+                    raise FetchError("Unexpected HTTP status for public VK wall")
+            except requests.RequestException:
+                raise FetchError("Failed to fetch VK wall") from None
+            owner, response = _wall_response(page.text, expected_owner)
+            context = _wall_context(page.text) if output_format == "json" else {}
         canonical_url = f"{VK_URL}/wall{owner}"
         authors = _author_names(response)
         seen: set[int] = set()
@@ -351,11 +451,31 @@ class VKWallFetcher(BaseFetcher):
         if unreadable and not seen:
             raise FetchError("VK did not return readable posts for this wall")
         complete = (
-            not unreadable
+            not continuing
+            and not unreadable
             and _integer(response.get("count")) == len(seen)
             and len(posts) <= limit
         )
         data = {"url": canonical_url, "posts": posts[:limit], "complete": complete}
+        if output_format == "json":
+            next_cursor = _page_cursor(response.get("next_from"))
+            truncated = unreadable or len(posts) > limit
+            if (
+                not truncated and next_cursor and context
+                and context["expires_at"] > datetime.now(UTC).timestamp()
+                and (not continuing or next_cursor != options["continuation"]["cursor"])
+            ):
+                data["continuation"] = {
+                    "path": path, "owner_id": owner,
+                    "cursor": next_cursor, **context,
+                }
+                data["pagination_status"] = "more"
+            else:
+                data["continuation"] = None
+                end = complete or (
+                    continuing and "next_from" in response and response["next_from"] in (None, "")
+                )
+                data["pagination_status"] = "end" if end and not truncated else "unavailable"
         return FetchResult(
             content=self._format_output(data, output_format),
             url=canonical_url,

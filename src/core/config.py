@@ -153,7 +153,10 @@ def collect_fetcher_options() -> Dict[str, Dict[str, Any]]:
         try:
             fetcher = fetcher_cls()
             metadata = fetcher.metadata
-            options[metadata.name] = metadata.config_options
+            options[metadata.name] = {
+                key: option for key, option in metadata.config_options.items()
+                if key not in fetcher.request_only_options
+            }
             logger.debug(f"Loaded config options for fetcher: {metadata.name}")
         except Exception as e:
             logger.warning(f"Failed to load fetcher {name}: {e}")
@@ -242,6 +245,7 @@ def merge_cli_options(
 
     fetcher_classes = get_fetchers()
     metadata_defaults: Dict[str, Any] = {}
+    known_options: list[str] = []
 
     # Find the fetcher by name (metadata.name, not registry key)
     for _registry_key, fetcher_cls in fetcher_classes.items():
@@ -249,7 +253,9 @@ def merge_cli_options(
             fetcher = fetcher_cls()
             if fetcher.metadata.name == fetcher_name:
                 for opt_name, opt_def in fetcher.metadata.config_options.items():
-                    metadata_defaults[opt_name] = opt_def.default
+                    known_options.append(opt_name)
+                    if opt_name not in fetcher.request_only_options:
+                        metadata_defaults[opt_name] = opt_def.default
                 logger.debug(
                     f"Metadata defaults for {fetcher_name}: {metadata_defaults}"
                 )
@@ -269,10 +275,10 @@ def merge_cli_options(
     if cli_options:
         for key, value in cli_options.items():
             # Warn about unknown options
-            if key not in metadata_defaults:
+            if key not in known_options:
                 logger.warning(
                     f"Unknown option '{key}' for fetcher '{fetcher_name}'. "
-                    f"Valid options: {list(metadata_defaults.keys())}"
+                    f"Valid options: {known_options}"
                 )
             merged[key] = value
 
