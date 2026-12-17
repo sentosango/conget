@@ -51,6 +51,9 @@ def _wall_path(url: str) -> tuple[str, int | None] | None:
     wall = re.fullmatch(r"wall(-?[1-9][0-9]*)", path)
     if wall:
         return path, _integer(wall[1])
+    profile = re.fullmatch(r"id([1-9][0-9]*)", path)
+    if profile:
+        return f"wall{profile[1]}", int(profile[1])
     group = re.fullmatch(r"(?:club|public)([1-9][0-9]*)", path)
     if group:
         return path, _integer(f"-{group[1]}")

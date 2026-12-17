@@ -59,12 +59,14 @@ class VKWallTests(unittest.TestCase):
             "https://vk.com/club123",
             "https://vk.ru/public123",
             "https://vk.com/kodimua",
+            "https://vk.com/id123",
         ):
             with self.subTest(url=url):
                 self.assertTrue(self.fetcher.can_fetch(url))
         for url in (
             "https://vk.com/wall-123_456",
-            "https://vk.com/id123",
+            "https://vk.com/id123?w=wall123_1",
+            "https://vk.com/id0",
             "https://vk.com/video-123_456",
             "https://vk.ru/videos123",
             "https://vk.ru/video_playlist123_456",
@@ -172,6 +174,29 @@ class VKWallTests(unittest.TestCase):
         self.assertEqual(result.metadata["posts"][0]["url"], "https://vk.ru/wall123_1")
 
     @patch("src.fetchers.vk_wall.requests.get")
+    def test_profile_normalizes_to_personal_wall(self, get):
+        get.return_value = response(
+            page([{"owner_id": 123, "id": 1, "text": "Hello"}], count=1, domain=123)
+        )
+        for domain in ("vk.com", "vk.ru"):
+            with self.subTest(domain=domain):
+                url = f"https://{domain}/id123"
+                self.assertEqual(Conget().select_fetcher(url), "vk-wall")
+                result = self.fetcher.fetch(url, "json")
+                self.assertEqual(get.call_args.args[0], "https://vk.ru/wall123")
+                self.assertEqual(result.url, "https://vk.ru/wall123")
+        get.return_value = response(page(domain=456))
+        with self.assertRaises(CongetError):
+            self.fetcher.fetch("https://vk.ru/id123", "json")
+        get.return_value = response("<html>Login required</html>")
+        with self.assertRaises(CongetError):
+            self.fetcher.fetch("https://vk.ru/id123", "json")
+        get.return_value = response(page([], count=0, domain=123))
+        self.assertEqual(
+            self.fetcher.fetch("https://vk.ru/id123", "json").metadata["posts"], []
+        )
+
+    @patch("src.fetchers.vk_wall.requests.get")
     def test_legacy_post_content(self, get):
         item = {"text": "First<br>Second &amp; third", "date": 1700000000}
         payload = html.escape(json.dumps({"PostContentContainer/init": {"item": item}}))
@@ -221,7 +246,7 @@ class VKWallTests(unittest.TestCase):
         with self.assertRaises(CongetError):
             self.fetcher.fetch(URL, "xmltei")
         with self.assertRaises(CongetError):
-            self.fetcher.fetch("https://vk.com/id123", "json")
+            self.fetcher.fetch("https://vk.com/id0", "json")
         get.assert_not_called()
 
 
