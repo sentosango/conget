@@ -55,6 +55,8 @@ class VKPostTests(unittest.TestCase):
     def test_post_takes_priority_over_wall(self):
         client = Conget()
         for url in (
+            "https://m.vk.ru/club123?w=wall-123_45",
+            "https://m.vk.com/wall-123_45",
             "https://vk.ru/?w=wall-123_45",
             "https://vk.com/feed?w=wall123_45",
             "https://vk.ru/wall-123_45",
@@ -70,6 +72,10 @@ class VKPostTests(unittest.TestCase):
 
     def test_routing_and_normalization(self):
         urls = (
+            "https://m.vk.ru/wall-123_45?reply=8&thread=2",
+            "https://m.vk.com/club123?w=wall-123_45",
+            "https://www.vk.com/wall-123_45/",
+            "https://www.vk.ru/event123?w=wall-123_45",
             "https://vk.com/wall-123_45",
             "https://vk.ru/wall-123_45",
             "https://vk.ru/wall-123_45/all",
@@ -105,6 +111,8 @@ class VKPostTests(unittest.TestCase):
         for url in (
             "http://vk.com/wall-123_45",
             "https://vk.com.evil.test/wall-123_45",
+            "https://m.vk.com.evil.test/wall-123_45",
+            "https://m.vk.ru/video-123_45",
             "https://vk.com/video-123_45",
             "https://vk.com/feed?z=wall-123_45",
             "https://vk.com/feed?w=wall-123_45&z=video-123_45",

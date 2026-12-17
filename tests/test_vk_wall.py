@@ -83,6 +83,8 @@ class VKWallTests(unittest.TestCase):
             "https://vk.com/wall-123/video",
             "http://vk.com/club123",
             "https://vk.com.evil.test/club123",
+            "https://m.vk.ru.evil.test/club123",
+            "https://m.vk.com/video-123_45",
         ):
             with self.subTest(url=url):
                 self.assertFalse(self.fetcher.can_fetch(url))
@@ -201,7 +203,14 @@ class VKWallTests(unittest.TestCase):
         get.return_value = response(
             page([{"owner_id": 123, "id": 1, "text": "Hello"}], count=1, domain=123)
         )
-        for domain in ("vk.com", "vk.ru"):
+        for domain in (
+            "vk.com",
+            "vk.ru",
+            "m.vk.com",
+            "m.vk.ru",
+            "www.vk.com",
+            "www.vk.ru",
+        ):
             with self.subTest(domain=domain):
                 url = f"https://{domain}/id123"
                 self.assertEqual(Conget().select_fetcher(url), "vk-wall")
@@ -218,6 +227,16 @@ class VKWallTests(unittest.TestCase):
         self.assertEqual(
             self.fetcher.fetch("https://vk.ru/id123", "json").metadata["posts"], []
         )
+
+    @patch("src.fetchers.vk_wall.requests.get")
+    def test_event_checks_wall_owner(self, get):
+        url = "https://m.vk.com/event123?w=wall-456_1"
+        get.return_value = response(page())
+        self.assertEqual(self.fetcher.fetch(url, "json").url, CANONICAL)
+        self.assertEqual(get.call_args.args[0], "https://vk.ru/event123")
+        get.return_value = response(page(domain=-456))
+        with self.assertRaises(CongetError):
+            self.fetcher.fetch(url, "json")
 
     @patch("src.fetchers.vk_wall.requests.get")
     def test_legacy_post_content(self, get):

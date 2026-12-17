@@ -15,6 +15,7 @@ from src.core.interfaces import BaseFetcher
 from src.core.types import ConfigOption, FetcherMetadata, FetchResult
 
 VK_URL = "https://vk.ru"
+VK_HOSTS = {"vk.ru", "vk.com", "m.vk.ru", "m.vk.com", "www.vk.ru", "www.vk.com"}
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0",
     "Accept-Language": "ru-RU,ru;q=0.9",
@@ -53,7 +54,7 @@ def _vk_targets(
         parts = urlsplit(url)
     except ValueError:
         return None, None
-    if parts.scheme != "https" or parts.netloc.lower() not in {"vk.com", "vk.ru"}:
+    if parts.scheme != "https" or parts.netloc.lower() not in VK_HOSTS:
         return None, None
 
     path = parts.path.removeprefix("/")
@@ -89,7 +90,7 @@ def _wall_path(path: str) -> tuple[str, int | None] | None:
     profile = re.fullmatch(r"id([1-9][0-9]*)", path)
     if profile:
         return f"wall{profile[1]}", int(profile[1])
-    group = re.fullmatch(r"(?:club|public)([1-9][0-9]*)", path)
+    group = re.fullmatch(r"(?:club|public|event)([1-9][0-9]*)", path)
     if group:
         return path, _integer(f"-{group[1]}")
     if (
