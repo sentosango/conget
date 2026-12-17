@@ -10,6 +10,7 @@
   - Вакансии с HH.ru
   - Информация о работодателях с HH.ru
   - Сериалы с MyShows.me
+  - Публичные стены VK
 
 - **Несколько форматов вывода:** html, markdown, text, json, xmltei, csv
 
@@ -92,12 +93,35 @@ conget-myshows-movie https://myshows.me/movie/331468/
 
 # Telegram посты
 conget-telegram-post https://t.me/durov/352
+
+# Публичная стена VK
+conget-vk-wall https://vk.ru/kodimua --format json --options '{"limit": 2}'
+```
+
+### Публичные стены VK
+
+Для сообщества укажите `wall-123`, `club123`, `public123` или короткое имя, например [kodimua](https://vk.ru/kodimua). Для открытой личной стены используйте `wall123`. Фетчер заменяет `vk.com` на `vk.ru` до первого запроса и работает без входа и токена. Ссылки на профили `id123`, отдельные записи (включая параметр `w`) и видео не поддерживаются.
+
+```bash
+conget fetch https://vk.ru/wall-203344290 --format json --options '{"limit": 2, "since": "2026-01-01T00:00:00Z"}'
+```
+
+Опция `limit` — положительное целое, по умолчанию 20. Опция `since` — дата ISO 8601 или Unix-время в секундах. Для даты без часового пояса используется UTC. Фильтр выбирает записи строго после указанного времени и пропускает записи без даты. Обрабатывается только одна доступная публичная страница. Фетчер сохраняет порядок записей VK, удаляет дубликаты по владельцу и ID и оставляет записи с пустым текстом.
+
+JSON и метаданные содержат `url`, `posts`, `complete`. Каждая запись содержит `id`, `url`, `text`, `date` (ISO UTC или `null`), `author` (имя или `null`) и `is_pinned`. Канонические адреса имеют вид `https://vk.ru/wall-123` и `https://vk.ru/wall-123_456`. `complete` равно `false` при усечении или неизвестной полноте. В этом случае Markdown и текст содержат явное предупреждение о неполноте.
+
+17 декабря 2026 года запросы [стены сообщества](https://vk.ru/wall-203344290) с `offset=0`, `2` и `20` возвращали одинаковые 10 ID, включая закреплённую запись. Поэтому фетчер не выдаёт маркер продолжения. Фильтр `since` не гарантирует, что в выборку попадут все новые записи. При проверке [личной стены](https://vk.ru/wall1) VK иногда возвращал страницу без читаемых данных. В таких случаях фетчер сообщает об ошибке.
+
+```python
+from src.fetchers.vk_wall import VKWallFetcher
+
+result = VKWallFetcher().fetch("https://vk.ru/kodimua", "json", fetch_options={"limit": 2})
 ```
 
 ### Library API
 
 ```python
-from conget import Conget
+from src.conget import Conget
 
 conget = Conget()
 
@@ -189,9 +213,9 @@ timeout = 30               # Таймаут запросов (секунды)
 | Формат | Описание | Поддержка по фетчерам |
 |---------|-----------|----------------------|
 | html | Исходный HTML | default-trafilatura |
-| markdown | Markdown формат | default-trafilatura, github-repo, hh-vacancy, hh-employer, myshows-show, myshows-movie, telegram-post |
-| text | Чистый текст без форматирования | default-trafilatura, github-repo, hh-vacancy, hh-employer, myshows-show, myshows-movie, telegram-post |
-| json | JSON структура | default-trafilatura, github-repo, hh-vacancy, hh-employer, myshows-show, myshows-movie, telegram-post |
+| markdown | Markdown формат | default-trafilatura, github-repo, hh-vacancy, hh-employer, myshows-show, myshows-movie, telegram-post, vk-wall |
+| text | Чистый текст без форматирования | default-trafilatura, github-repo, hh-vacancy, hh-employer, myshows-show, myshows-movie, telegram-post, vk-wall |
+| json | JSON структура | default-trafilatura, github-repo, hh-vacancy, hh-employer, myshows-show, myshows-movie, telegram-post, vk-wall |
 | xmltei | XML TEI формат | default-trafilatura |
 | csv | CSV формат | default-trafilatura |
 

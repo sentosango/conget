@@ -132,7 +132,11 @@ class Conget:
         return first_name
 
     def fetch(
-        self, url: str, format: str | None = None, fetcher_name: str | None = None
+        self,
+        url: str,
+        format: str | None = None,
+        fetcher_name: str | None = None,
+        fetch_options: dict[str, Any] | None = None,
     ) -> str:
         """Fetch content from a URL.
 
@@ -142,6 +146,7 @@ class Conget:
                     If None, uses default format from config.
             fetcher_name: Name of specific fetcher to use.
                          If None, auto-selects the best fetcher.
+            fetch_options: Options for the selected fetcher.
 
         Returns:
             The fetched content as a string.
@@ -169,17 +174,20 @@ class Conget:
         output_format = format or get_default_format()
 
         # Validate format
-        if output_format not in fetcher.supported_formats:
+        if output_format not in fetcher.metadata.supported_formats:
             raise ValueError(
                 f"Fetcher '{selected_name}' does not support format '{output_format}'. "
-                f"Supported formats: {', '.join(fetcher.supported_formats)}"
+                f"Supported formats: {', '.join(fetcher.metadata.supported_formats)}"
             )
 
         logger.info(f"Using fetcher: {selected_name}")
 
         try:
-            result = fetcher.fetch(url, output_format)
-            return result
+            if fetch_options is None:
+                return fetcher.fetch(url, output_format).content
+            return fetcher.fetch(
+                url, output_format, fetch_options=fetch_options
+            ).content
         except Exception as e:
             logger.error(f"Error fetching content: {e}")
             raise RuntimeError(f"Failed to fetch content: {e}") from e
@@ -221,9 +229,9 @@ class Conget:
                 available.append(
                     {
                         "name": name,
-                        "description": fetcher.description,
-                        "formats": fetcher.supported_formats,
-                        "special": fetcher.is_special,
+                        "description": fetcher.metadata.description,
+                        "formats": fetcher.metadata.supported_formats,
+                        "special": fetcher.metadata.is_special,
                     }
                 )
 
@@ -265,15 +273,15 @@ class Conget:
             fetcher = cls()
 
             # Filter by format if specified
-            if format and format not in fetcher.supported_formats:
+            if format and format not in fetcher.metadata.supported_formats:
                 continue
 
             fetchers_list.append(
                 {
                     "name": name,
-                    "description": fetcher.description,
-                    "formats": fetcher.supported_formats,
-                    "special": fetcher.is_special,
+                    "description": fetcher.metadata.description,
+                    "formats": fetcher.metadata.supported_formats,
+                    "special": fetcher.metadata.is_special,
                 }
             )
 

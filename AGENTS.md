@@ -55,7 +55,8 @@
             ├── github_repo.py    # GitHubRepoFetcher
             ├── hh_vacancy.py    # HHVacancyFetcher
             ├── hh_employer.py   # HHEmployerFetcher
-            └── telegram_post.py # TelegramPostFetcher
+            ├── telegram_post.py # TelegramPostFetcher
+            └── vk_wall.py       # VKWallFetcher (public VK wall)
 ```
 
 ## Key Entry Points
@@ -68,15 +69,16 @@
 | `conget-hh-vacancy` | HH.ru vacancy fetcher (via API) |
 | `conget-hh-employer` | HH.ru employer fetcher (via API) |
 | `conget-telegram-post` | Telegram public post fetcher |
+| `conget-vk-wall` | VK public VK wall fetcher (one available page) |
 | `conget-myshows-movie` | MyShows.me movie fetcher (HTML parsing) |
 | `[project.entry-points."conget.fetchers"]` | Registration of third-party fetchers |
 
 ## Library API
 
-Import `Conget` class from `conget` module for programmatic usage:
+Import `Conget` class from `src.conget` module for programmatic usage:
 
 ```python
-from conget import Conget
+from src.conget import Conget
 
 conget = Conget()
 content = conget.fetch("https://example.com", format="markdown")

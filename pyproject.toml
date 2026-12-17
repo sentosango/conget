@@ -31,6 +31,7 @@ conget-myshows-movie = "src.fetchers.myshows_movie:cli"
 conget-default-md = "src.fetchers.default_md:cli"
 conget-default-defuddle = "src.fetchers.default_defuddle:cli"
 conget-telegram-post = "src.fetchers.telegram_post:cli"
+conget-vk-wall = "src.fetchers.vk_wall:cli"
 
 # Fetcher entry points (for plugins)
 [project.entry-points."conget.fetchers"]
@@ -44,6 +45,7 @@ youtube-playlist = "src.fetchers.youtube_playlist:YoutubePlaylistFetcher"
 myshows-show = "src.fetchers.myshows_show:MyShowsShowFetcher"
 myshows-movie = "src.fetchers.myshows_movie:MyShowsMovieFetcher"
 telegram-post = "src.fetchers.telegram_post:TelegramPostFetcher"
+vk-wall = "src.fetchers.vk_wall:VKWallFetcher"
 default-defuddle = "src.fetchers.default_defuddle:DefaultDefuddleFetcher"
 
 [build-system]
