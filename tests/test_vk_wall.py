@@ -60,25 +60,48 @@ class VKWallTests(unittest.TestCase):
             "https://vk.ru/public123",
             "https://vk.com/kodimua",
             "https://vk.com/id123",
+            "https://vk.com/wall-123_456",
+            "https://vk.com/id123?w=wall123_1",
+            "https://vk.ru/kodimua?%77=wall-123_456",
+            "https://vk.com/wall-123?w=wall-123_456",
         ):
             with self.subTest(url=url):
                 self.assertTrue(self.fetcher.can_fetch(url))
         for url in (
-            "https://vk.com/wall-123_456",
-            "https://vk.com/id123?w=wall123_1",
+            "https://vk.ru/club123?w=video-123_1",
+            "https://vk.ru/club123?w=wall-123_1&w=wall-123_2",
+            "https://vk.ru/wall-123_1?w=wall-123_2",
             "https://vk.com/id0",
             "https://vk.com/video-123_456",
             "https://vk.ru/videos123",
             "https://vk.ru/video_playlist123_456",
             "https://vk.com/kodimua?z=video-123_456",
-            "https://vk.ru/kodimua?%77=wall-123_456",
-            "https://vk.com/wall-123?w=wall-123_456",
+            "https://vk.ru/feed",
+            "https://vk.ru/",
+            "https://vk.ru/feed?w=wall-123_456&w=wall123_789",
+            "https://vk.ru/?w=wall-123_456&z=video-123_1",
             "https://vk.com/wall-123/video",
             "http://vk.com/club123",
             "https://vk.com.evil.test/club123",
         ):
             with self.subTest(url=url):
                 self.assertFalse(self.fetcher.can_fetch(url))
+
+    @patch("src.fetchers.vk_wall.requests.get")
+    def test_wall_request_ignores_post_selector(self, get):
+        for path, expected, owner in (
+            ("wall-123_45", "wall-123", -123),
+            ("?w=wall-123_45", "wall-123", -123),
+            ("feed?w=wall123_45%2Fall", "wall123", 123),
+            ("community?w=wall-123_45", "community", -123),
+            ("wall-123?w=wall-123_45", "wall-123", -123),
+            ("id123?w=wall-456_45", "wall123", 123),
+        ):
+            with self.subTest(path=path):
+                get.return_value = response(page(items=[], count=0, domain=owner))
+                result = self.fetcher.fetch(f"https://vk.com/{path}", "json")
+                self.assertEqual(get.call_args.args[0], f"https://vk.ru/{expected}")
+                self.assertEqual(result.url, f"https://vk.ru/wall{owner}")
 
     @patch("src.fetchers.vk_wall.requests.get")
     def test_normalization_one_request_and_json(self, get):

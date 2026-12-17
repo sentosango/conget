@@ -56,6 +56,7 @@
             ├── hh_vacancy.py    # HHVacancyFetcher
             ├── hh_employer.py   # HHEmployerFetcher
             ├── telegram_post.py # TelegramPostFetcher
+            ├── vk_post.py       # VKPostFetcher (single public VK post)
             └── vk_wall.py       # VKWallFetcher (public VK wall)
 ```
 
@@ -69,6 +70,7 @@
 | `conget-hh-vacancy` | HH.ru vacancy fetcher (via API) |
 | `conget-hh-employer` | HH.ru employer fetcher (via API) |
 | `conget-telegram-post` | Telegram public post fetcher |
+| `conget-vk-post` | VK public post fetcher (markdown, text, json) |
 | `conget-vk-wall` | VK public VK wall fetcher (one available page) |
 | `conget-myshows-movie` | MyShows.me movie fetcher (HTML parsing) |
 | `[project.entry-points."conget.fetchers"]` | Registration of third-party fetchers |

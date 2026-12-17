@@ -34,20 +34,55 @@ def _integer(value: Any) -> int | None:
     return None
 
 
-def _wall_path(url: str) -> tuple[str, int | None] | None:
-    """Return the VK path and signed wall owner, if known before fetching."""
+def _post_ids(path: str) -> tuple[int, int] | None:
+    path = path.removesuffix("/").removesuffix("/all")
+    if path.startswith("wall"):
+        match = POST_KEY.fullmatch(path[4:])
+        if match:
+            owner, post_id = map(_integer, match.groups())
+            if owner is not None and post_id is not None:
+                return owner, post_id
+    return None
+
+
+def _vk_targets(
+    url: str,
+) -> tuple[tuple[str, int | None] | None, tuple[int, int] | None]:
+    """Resolve the wall in the path and the post selected directly or by w."""
     try:
         parts = urlsplit(url)
     except ValueError:
-        return None
+        return None, None
     if parts.scheme != "https" or parts.netloc.lower() not in {"vk.com", "vk.ru"}:
-        return None
-    path = parts.path.removeprefix("/").removesuffix("/").lower()
-    if any(
-        key.lower() in {"w", "z"}
-        for key, _ in parse_qsl(parts.query, keep_blank_values=True)
-    ):
-        return None
+        return None, None
+
+    path = parts.path.removeprefix("/")
+    post = None
+    for key, value in parse_qsl(parts.query, keep_blank_values=True):
+        if key.lower() == "z":
+            return None, None
+        if key.lower() == "w":
+            if post is not None:
+                return None, None
+            post = _post_ids(value)
+            if post is None:
+                return None, None
+
+    direct = _post_ids(path)
+    if direct and post:
+        return None, None
+    path = path.removesuffix("/").lower()
+    if direct or path in {"", "feed"}:
+        post = direct or post
+        if not post:
+            return None, None
+        return (f"wall{post[0]}", post[0]), post
+    wall = _wall_path(path)
+    return wall, post if wall else None
+
+
+def _wall_path(path: str) -> tuple[str, int | None] | None:
+    """Return the VK path and signed wall owner, if known before fetching."""
     wall = re.fullmatch(r"wall(-?[1-9][0-9]*)", path)
     if wall:
         return path, _integer(wall[1])
@@ -248,7 +283,7 @@ class VKWallFetcher(BaseFetcher):
 
     def can_fetch(self, url: str) -> bool:
         """Recognize wall and community links without making a request."""
-        return _wall_path(url) is not None
+        return _vk_targets(url)[0] is not None
 
     def fetch(
         self, url: str, output_format: str, fetch_options: dict[str, Any] | None = None
@@ -261,7 +296,7 @@ class VKWallFetcher(BaseFetcher):
                 output_format,
                 metadata.supported_formats,
             )
-        target = _wall_path(url)
+        target, _ = _vk_targets(url)
         if target is None:
             raise ValidationError(f"Invalid VK wall URL: {url}")
         if fetch_options is not None and not isinstance(fetch_options, dict):
