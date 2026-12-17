@@ -30,22 +30,22 @@ class RequestOnlyOptionsTests(TestCase):
             '[vk-wall]\nlimit = 7\ncontinuation = { cursor = "from-config" }\n',
             encoding="utf-8",
         )
-        self.assertEqual(merge_cli_options("vk-wall", None), {"limit": 7, "since": ""})
+        self.assertEqual(merge_cli_options("vk-wall", None), {"limit": 7, "skip_pinned": False})
         explicit = {"cursor": "from-response"}
         self.assertEqual(
             merge_cli_options("vk-wall", {"continuation": explicit, "limit": 4}),
-            {"continuation": explicit, "limit": 4, "since": ""},
+            {"continuation": explicit, "limit": 4, "skip_pinned": False},
         )
 
     def test_template_and_regeneration_do_not_write_request_only_options(self):
         self.assertNotIn("continuation", tomlkit.parse(generate_config_template())["vk-wall"])
         regenerate_config()
         config = tomlkit.parse(self.config.read_text(encoding="utf-8"))["vk-wall"]
-        self.assertEqual(dict(config), {"limit": 20, "since": ""})
+        self.assertEqual(dict(config), {"limit": 20, "skip_pinned": False})
 
     def test_upgrade_does_not_add_request_only_options(self):
         self.config.write_text("[vk-wall]\nlimit = 7\n", encoding="utf-8")
         upgraded, _ = upgrade_config()
         config = tomlkit.parse(self.config.read_text(encoding="utf-8"))["vk-wall"]
         self.assertTrue(upgraded)
-        self.assertEqual(dict(config), {"limit": 7, "since": ""})
+        self.assertEqual(dict(config), {"limit": 7, "skip_pinned": False})

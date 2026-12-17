@@ -119,25 +119,6 @@ def _date(value: Any) -> datetime | None:
     return None
 
 
-def _since(value: Any) -> datetime | None:
-    if value == "":
-        return None
-    date = _date(value)
-    if date is not None:
-        return date
-    if isinstance(value, str) and _integer(value) is None:
-        try:
-            date = datetime.fromisoformat(value)
-            return (
-                date.replace(tzinfo=UTC)
-                if date.tzinfo is None
-                else date.astimezone(UTC)
-            )
-        except (OverflowError, ValueError):
-            pass
-    raise ValidationError("since must be an ISO 8601 date/time or Unix seconds")
-
-
 class _LegacyPosts(HTMLParser):
     """Read the post wrapper and its embedded PostContentContainer item."""
 
@@ -357,9 +338,8 @@ class VKWallFetcher(BaseFetcher):
                 "continuation": ConfigOption(
                     default=None, description="Continuation object from the preceding JSON response"
                 ),
-                "since": ConfigOption(
-                    default="",
-                    description="Return posts strictly after ISO 8601 (UTC if no timezone) or Unix seconds",
+                "skip_pinned": ConfigOption(
+                    default=False, description="Skip entries marked as pinned by VK"
                 ),
             },
         )
@@ -397,11 +377,13 @@ class VKWallFetcher(BaseFetcher):
             raise ValidationError("VK wall options must be a JSON object")
         options = fetch_options or {}
         if options.keys() - metadata.config_options.keys():
-            raise ValidationError("VK wall options must use limit, since or continuation")
+            raise ValidationError("VK wall options must use limit, skip_pinned or continuation")
         limit = options.get("limit", metadata.config_options["limit"].default)
         if type(limit) is not int or limit <= 0:
             raise ValidationError("limit must be a positive integer")
-        since = _since(options.get("since", metadata.config_options["since"].default))
+        skip_pinned = options.get("skip_pinned", metadata.config_options["skip_pinned"].default)
+        if type(skip_pinned) is not bool:
+            raise ValidationError("skip_pinned must be a boolean")
 
         path, expected_owner = target
         continuing = "continuation" in options
@@ -420,6 +402,7 @@ class VKWallFetcher(BaseFetcher):
         canonical_url = f"{VK_URL}/wall{owner}"
         authors = _author_names(response)
         seen: set[int] = set()
+        emitted: set[int] = set()
         posts = []
         unreadable = False
         for item in response["items"]:
@@ -431,12 +414,12 @@ class VKWallFetcher(BaseFetcher):
             if post_id is None or post_id <= 0 or not isinstance(text, str):
                 unreadable = True
                 continue
-            if post_id in seen:
-                continue
             seen.add(post_id)
-            date = _date(item.get("date"))
-            if since is not None and (date is None or date <= since):
+            is_pinned = item.get("is_pinned") is True or _integer(item.get("is_pinned")) == 1
+            if post_id in emitted or (skip_pinned and is_pinned):
                 continue
+            emitted.add(post_id)
+            date = _date(item.get("date"))
             posts.append(
                 {
                     "id": post_id,
@@ -444,8 +427,7 @@ class VKWallFetcher(BaseFetcher):
                     "text": text,
                     "date": date.isoformat().replace("+00:00", "Z") if date else None,
                     "author": authors.get(_integer(item.get("from_id")) or 0),
-                    "is_pinned": item.get("is_pinned") is True
-                    or _integer(item.get("is_pinned")) == 1,
+                    "is_pinned": is_pinned,
                 }
             )
         if unreadable and not seen:

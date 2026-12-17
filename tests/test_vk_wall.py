@@ -52,8 +52,8 @@ class VKWallTests(unittest.TestCase):
     def setUp(self):
         self.fetcher = VKWallFetcher()
 
-    def _guest_page(self):
-        initial = page().replace('"count": 100', '"count": 100, "next_from": "10"')
+    def _guest_page(self, items=POSTS):
+        initial = page(items).replace('"count": 100', '"count": 100, "next_from": "10"')
         return initial + '<script>vk = {webToken: ' + json.dumps({
             "access_token": "anonym.fixture-token",
             "is_anonym": True,
@@ -218,16 +218,23 @@ class VKWallTests(unittest.TestCase):
         self.assertIn("author", posts[0])
 
     @patch("src.fetchers.vk_wall.requests.get")
-    def test_limit_and_since(self, get):
-        get.return_value = response(page())
-        for since in (1700000000, "2023-11-14T22:13:20Z"):
-            with self.subTest(since=since):
-                result = self.fetcher.fetch(URL, "json", {"since": since, "limit": 1})
-                data = json.loads(result.content)
-                self.assertEqual([p["id"] for p in data["posts"]], [3])
-                self.assertFalse(data["complete"])
-        result = self.fetcher.fetch(URL, "json", {"since": 1700000000})
-        self.assertEqual([p["id"] for p in json.loads(result.content)["posts"]], [3, 2])
+    def test_skip_pinned_keeps_chronological_copy_and_applies_before_limit(self, get):
+        items = POSTS.copy()
+        items[2] = {**items[2], "is_pinned": False}
+        get.return_value = response(page(items))
+        data = self.fetcher.fetch(URL, "json", {"skip_pinned": True}).metadata
+        self.assertEqual([p["id"] for p in data["posts"]], [2, 3, 1, 4])
+        self.assertFalse(any(p["is_pinned"] for p in data["posts"]))
+        data = self.fetcher.fetch(URL, "json", {"skip_pinned": True, "limit": 1}).metadata
+        self.assertEqual([p["id"] for p in data["posts"]], [2])
+
+    @patch("src.fetchers.vk_wall.requests.get")
+    def test_skip_pinned_keeps_page_continuation_even_if_no_posts_remain(self, get):
+        get.return_value = response(self._guest_page([POSTS[0]]))
+        data = self.fetcher.fetch(URL, "json", {"skip_pinned": True}).metadata
+        self.assertEqual(data["posts"], [])
+        self.assertEqual(data["pagination_status"], "more")
+        self.assertEqual(data["continuation"]["cursor"], "10")
 
     @patch("src.fetchers.vk_wall.requests.get")
     def test_invalid_options(self, get):
@@ -236,7 +243,9 @@ class VKWallTests(unittest.TestCase):
             {"limit": -1},
             {"limit": True},
             {"limit": 1.5},
-            {"since": "not-a-date"},
+            {"since": "2026-01-01T00:00:00Z"},
+            {"skip_pinned": "true"},
+            {"skip_pinned": 1},
         ):
             with self.subTest(options=options), self.assertRaises(CongetError):
                 self.fetcher.fetch(URL, "json", options)
