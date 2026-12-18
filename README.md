@@ -7,8 +7,6 @@
 - **Множество фетчеров:**
   - Универсальный фетчер для любых веб-страниц (trafilatura)
   - GitHub репозитории (README.md)
-  - Вакансии с HH.ru
-  - Информация о работодателях с HH.ru
   - Сериалы с MyShows.me
   - Публичные записи и стены VK
 
@@ -37,7 +35,6 @@ uv tool install .
 # Автоматический выбор фетчера по URL
 conget https://example.com
 conget https://github.com/user/repo
-conget https://hh.ru/vacancy/123456
 conget https://myshows.me/view/70013/
 conget https://t.me/durov/352
 conget https://vk.ru/wall-203344290_1006
@@ -79,12 +76,6 @@ conget-default-trafilatura https://example.com --format markdown
 
 # GitHub репозитории
 conget-github-repo https://github.com/user/repo
-
-# HH вакансии
-conget-hh-vacancy https://hh.ru/vacancy/123456
-
-# HH работодатели
-conget-hh-employer https://hh.ru/employer/123456
 
 # MyShows сериалы
 conget-myshows-show https://myshows.me/view/70013/
@@ -262,16 +253,6 @@ no_ssl = false             # Отключить SSL проверку
 prefer_branch = "main"      # Предпочитаемая ветка (main или master)
 ```
 
-#### HH fetchers
-
-```toml
-[hh-vacancy]
-timeout = 30               # Таймаут запросов (секунды)
-
-[hh-employer]
-timeout = 30               # Таймаут запросов (секунды)
-```
-
 #### MyShows fetcher
 
 ```toml
@@ -284,9 +265,9 @@ timeout = 30               # Таймаут запросов (секунды)
 | Формат | Описание | Поддержка по фетчерам |
 |---------|-----------|----------------------|
 | html | Исходный HTML | default-trafilatura |
-| markdown | Markdown формат | default-trafilatura, github-repo, hh-vacancy, hh-employer, myshows-show, myshows-movie, telegram-post, vk-post, vk-wall |
-| text | Чистый текст без форматирования | default-trafilatura, github-repo, hh-vacancy, hh-employer, myshows-show, myshows-movie, telegram-post, vk-post, vk-wall |
-| json | JSON структура | default-trafilatura, github-repo, hh-vacancy, hh-employer, myshows-show, myshows-movie, telegram-post, vk-post, vk-wall |
+| markdown | Markdown формат | default-trafilatura, github-repo, myshows-show, myshows-movie, telegram-post, vk-post, vk-wall |
+| text | Чистый текст без форматирования | default-trafilatura, github-repo, myshows-show, myshows-movie, telegram-post, vk-post, vk-wall |
+| json | JSON структура | default-trafilatura, github-repo, myshows-show, myshows-movie, telegram-post, vk-post, vk-wall |
 | xmltei | XML TEI формат | default-trafilatura |
 | csv | CSV формат | default-trafilatura |
 

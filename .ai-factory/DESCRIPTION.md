@@ -9,8 +9,6 @@ Conget — простая CLI библиотека для получения в�
   - `default-defuddle` — универсальный фетчер для любых веб-страниц (defuddle CLI, приоритетный)
   - `default-trafilatura` — универсальный фетчер для любых веб-страниц (trafilatura, fallback после default-defuddle)
   - `github-repo` — README.md из GitHub репозиториев
-  - `hh-vacancy` — вакансии с HH.ru через официальный API
-  - `hh-employer` — информация о работодателях с HH.ru
   - `youtube-video` — метаданные YouTube видео (yt-dlp)
   - `youtube-playlist` — метаданные YouTube плейлистов (yt-dlp)
   - `telegram-post` — посты из публичных Telegram каналов
@@ -18,7 +16,7 @@ Conget — простая CLI библиотека для получения в�
   - `myshows-movie` — фильмы с MyShows.me (HTML parsing)
 - **Несколько форматов вывода:** html, markdown, text, json, xmltei, csv
 - **Единая CLI:** `conget fetch/analyze/list/mcp` с автоматическим выбором фетчера
-- **Специализированные CLI:** `conget-default-trafilatura`, `conget-github-repo`, `conget-hh-vacancy`, `conget-hh-employer`, `conget-youtube-video`, `conget-youtube-playlist`, `conget-myshows-show`, `conget-myshows-movie`, `conget-default-md`, `conget-default-defuddle`, `conget-telegram-post`
+- **Специализированные CLI:** `conget-default-trafilatura`, `conget-github-repo`, `conget-youtube-video`, `conget-youtube-playlist`, `conget-myshows-show`, `conget-myshows-movie`, `conget-default-md`, `conget-default-defuddle`, `conget-telegram-post`
 - **MCP сервер:** интеграция с AI-агентами через Model Context Protocol (stdio transport)
 - **Плагины сторонних разработчиков:** через Python entry-points
 - **Централизованная конфигурация:** `~/.config/conget/config.toml` с автосозданием
@@ -82,8 +80,6 @@ Conget — простая CLI библиотека для получения в�
 │       ├── default_trafilatura.py # DefaultTrafilaturaFetcher + CLI
 │       ├── default_defuddle.py # DefaultDefuddleFetcher + CLI (defuddle)
 │       ├── github_repo.py     # GitHubRepoFetcher + CLI
-│       ├── hh_vacancy.py     # HHVacancyFetcher + CLI
-│       ├── hh_employer.py    # HHEmployerFetcher + CLI
 │       ├── youtube_video.py  # YoutubeVideoFetcher + CLI
 │       ├── youtube_playlist.py # YoutubePlaylistFetcher + CLI
 │       ├── telegram_post.py  # TelegramPostFetcher + CLI
@@ -110,18 +106,6 @@ Conget — простая CLI библиотека для получения в�
 - Форматы: markdown, text, json
 - Фетчит README.md с main или master ветки
 - Опции: prefer_branch (main/master)
-
-#### HHVacancyFetcher
-- Обрабатывает HH.ru вакансии (https://hh.ru/vacancy/123)
-- Форматы: markdown, text, json
-- Использует официальный API HH.ru
-- Опции: timeout
-
-#### HHEmployerFetcher
-- Обрабатывает HH.ru работодателей (https://hh.ru/employer/123)
-- Форматы: markdown, text, json
-- Использует официальный API HH.ru
-- Опции: timeout
 
 #### YoutubeVideoFetcher
 - Обрабатывает YouTube видео (youtube.com/watch, youtu.be, youtube.com/embed, youtube.com/v)
