@@ -21,6 +21,22 @@ class HTTPError(CongetError):
         self.status_code = status_code
 
 
+class RateLimitError(HTTPError):
+    """The remote server explicitly limited the request rate."""
+
+    exit_code = 75
+
+    def __init__(self, retry_after_seconds: int | None = None):
+        super().__init__("Rate limit exceeded", status_code=429)
+        self.retry_after_seconds = retry_after_seconds
+
+    def __str__(self) -> str:
+        detail = "" if self.retry_after_seconds is None else (
+            f" retry_after_seconds={self.retry_after_seconds}"
+        )
+        return f"rate_limited: HTTP 429{detail}"
+
+
 class FetchError(CongetError):
     """General error during content fetching."""
 

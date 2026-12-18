@@ -3,6 +3,8 @@
 import json
 import re
 from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
+from math import ceil
 from html import unescape
 from html.parser import HTMLParser
 from typing import Any
@@ -10,7 +12,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import requests
 
-from src.core.exceptions import FetchError, UnsupportedFormatError, ValidationError
+from src.core.exceptions import FetchError, RateLimitError, UnsupportedFormatError, ValidationError
 from src.core.interfaces import BaseFetcher
 from src.core.types import ConfigOption, FetcherMetadata, FetchResult
 
@@ -25,6 +27,25 @@ HEADERS = {
 }
 WALL_METHOD = re.compile(r'\{\s*"method"\s*:\s*"wall\.get"')
 POST_KEY = re.compile(r"(-?[1-9][0-9]*)_([1-9][0-9]*)")
+
+
+def _raise_for_wall_status(page: requests.Response) -> None:
+    if page.status_code == 429:
+        value = page.headers.get("Retry-After", "").strip()
+        seconds = None
+        if value:
+            try:
+                if re.fullmatch(r"[0-9]+", value):
+                    seconds = int(value)
+                else:
+                    retry_at = parsedate_to_datetime(value)
+                    if retry_at.tzinfo is None:
+                        retry_at = retry_at.replace(tzinfo=UTC)
+                    seconds = max(0, ceil((retry_at - datetime.now(UTC)).total_seconds()))
+            except (TypeError, ValueError, OverflowError):
+                pass
+        raise RateLimitError(seconds)
+    page.raise_for_status()
 
 
 def _integer(value: Any) -> int | None:
@@ -301,7 +322,7 @@ def _next_wall_page(
             timeout=45,
             allow_redirects=False,
         )
-        page.raise_for_status()
+        _raise_for_wall_status(page)
         if page.status_code != 200:
             raise FetchError("Unexpected HTTP status for VK continuation")
         payload = page.json()
@@ -386,7 +407,7 @@ class VKWallFetcher(BaseFetcher):
         else:
             try:
                 page = requests.get(f"{VK_URL}/{path}", headers=HEADERS, timeout=45, allow_redirects=False)
-                page.raise_for_status()
+                _raise_for_wall_status(page)
                 if page.status_code != 200:
                     raise FetchError("Unexpected HTTP status for public VK wall")
             except requests.RequestException:

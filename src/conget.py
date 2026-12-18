@@ -9,6 +9,7 @@ from typing import Any, Dict, List
 
 from importlib.metadata import entry_points
 
+from src.core.exceptions import RateLimitError
 from src.core.config import get_default_format
 
 logger = logging.getLogger(__name__)
@@ -188,6 +189,8 @@ class Conget:
             return fetcher.fetch(
                 url, output_format, fetch_options=fetch_options
             ).content
+        except RateLimitError:
+            raise
         except Exception as e:
             logger.error(f"Error fetching content: {e}")
             raise RuntimeError(f"Failed to fetch content: {e}") from e

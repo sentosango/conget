@@ -8,7 +8,7 @@ from typing import Annotated, Any, Dict, List
 import typer
 
 from src.core.config import get_default_cache_ttl, get_default_format, merge_cli_options
-from src.core.exceptions import CongetError, HTTPError, PluginLoadError
+from src.core.exceptions import CongetError, HTTPError, PluginLoadError, RateLimitError
 from src.core.registry import get_fetchers
 
 logger = logging.getLogger(__name__)
@@ -240,6 +240,9 @@ def fetch(
             fetch_options=fetcher_options,
         )
         print(result.content)
+    except RateLimitError as e:
+        print(e, file=sys.stderr)
+        raise SystemExit(e.exit_code)
     except HTTPError as e:
         logger.error(f"HTTP error: {e}")
         status_msg = f" (status: {e.status_code})" if e.status_code else ""

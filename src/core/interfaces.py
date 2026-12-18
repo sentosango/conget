@@ -7,6 +7,7 @@ from typing import Any, Dict, Optional
 
 from src.core.cache import CacheManager
 from src.core.config import merge_cli_options
+from src.core.exceptions import RateLimitError
 from src.core.types import FetcherMetadata, FetchResult
 
 logger = logging.getLogger(__name__)
@@ -228,6 +229,9 @@ class BaseFetcher(ABC):
                     fetch_options=merged_options if merged_options else None,
                 )
                 print(result.content)
+            except RateLimitError as e:
+                print(e, file=sys.stderr)
+                raise SystemExit(e.exit_code)
             except Exception as e:
                 logger.error(f"Error: {e}")
                 print(f"Error: {e}", file=sys.stderr)
