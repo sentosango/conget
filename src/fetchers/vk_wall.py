@@ -11,6 +11,7 @@ from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
 import requests
+from bs4 import BeautifulSoup
 
 from src.core.exceptions import FetchError, RateLimitError, UnsupportedFormatError, ValidationError
 from src.core.interfaces import BaseFetcher
@@ -140,6 +141,145 @@ def _date(value: Any) -> datetime | None:
     return None
 
 
+def _legacy_text(value: Any) -> Any:
+    if not isinstance(value, str):
+        return value
+    value = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", "", value, flags=re.I | re.S)
+    value = re.sub(r"<br\s*/?>", "\n", value, flags=re.I)
+    return unescape(re.sub(r"<[^>]+>", "", value))
+
+
+def _legacy_reposts(source: str) -> dict[tuple[int, int], dict[str, Any]]:
+    """Read original cards in the older HTML layout without following links."""
+    if "post_copy" not in source and "copy_quote" not in source:
+        return {}
+    soup = BeautifulSoup(source, "html.parser")
+    found = {}
+    for wrapper in soup.select('[data-testid="post"][data-post-id]'):
+        key = POST_KEY.fullmatch(wrapper["data-post-id"])
+        if key is None:
+            continue
+        quote = wrapper.select_one(".copy_quote")
+        if quote is not None and quote.find_parent(attrs={"data-testid": "post"}) is not wrapper:
+            quote = None
+        if quote is None and "post_copy" not in wrapper.get("class", []):
+            continue
+
+        original = {}
+        if quote is not None:
+            header = quote.select_one(".CopyPost__authorLink[data-post-id][data-parent-post-id]")
+            linked_key = (
+                POST_KEY.fullmatch(header["data-post-id"])
+                if header is not None and header["data-parent-post-id"] == key[0] else None
+            )
+            if linked_key:
+                original.update(owner_id=int(linked_key[1]), id=int(linked_key[2]))
+                original["author"] = header.get_text(" ", strip=True) or None
+            container = quote.select_one(".PostContentContainer[data-exec]")
+            if container is not None:
+                try:
+                    init = json.loads(container["data-exec"])["PostContentContainer/init"]
+                    item = init["item"]
+                except (ValueError, TypeError, KeyError):
+                    item = None
+                if isinstance(item, dict):
+                    owner = _integer(item.get("owner_id"))
+                    post_id = _integer(item.get("id"))
+                    if owner and post_id and post_id > 0 and (
+                        not linked_key or (owner, post_id) == (int(linked_key[1]), int(linked_key[2]))
+                    ):
+                        author = _author_names(init).get(_integer(item.get("from_id")) or 0)
+                        original.update(item)
+                        original["text"] = _legacy_text(item.get("text"))
+                        original["author"] = author or (header.get_text(" ", strip=True) if linked_key else None)
+        found[(int(key[1]), int(key[2]))] = original
+    return found
+
+
+def _original_attachments(value: Any) -> list[dict[str, Any]]:
+    """Keep public attachment references, not opaque VK access tokens."""
+    attachments = []
+    if not isinstance(value, list):
+        return attachments
+    for entry in value:
+        if not isinstance(entry, dict):
+            continue
+        kind = entry.get("type")
+        if not isinstance(kind, str) or not re.fullmatch(r"[a-z_]+", kind):
+            continue
+        payload = entry.get(kind)
+        if not isinstance(payload, dict):
+            continue
+        owner, item_id = _integer(payload.get("owner_id")), _integer(payload.get("id"))
+        url = None
+        if owner and item_id and item_id > 0 and kind in {"photo", "video", "doc"}:
+            url = f"{VK_URL}/{kind}{owner}_{item_id}"
+        if kind == "link" and isinstance(payload.get("url"), str):
+            try:
+                parsed = urlsplit(payload["url"])
+                if parsed.scheme in {"http", "https"} and parsed.hostname and not parsed.username:
+                    url = payload["url"]
+            except ValueError:
+                pass
+        attachments.append({"type": kind, "owner_id": owner, "id": item_id, "url": url})
+    return attachments
+
+
+def _deleted(item: dict[str, Any]) -> bool:
+    return any(item.get(key) is True or _integer(item.get(key)) == 1
+               for key in ("is_deleted", "deleted"))
+
+
+def _repost_fields(
+    item: dict[str, Any], authors: dict[int, str], legacy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    history = item.get("copy_history")
+    has_history = isinstance(history, list) and bool(history)
+    if not (has_history or legacy is not None or item.get("is_repost") is True):
+        return {"is_repost": False, "original": None}
+    first = history[0] if has_history else None
+    original = first if isinstance(first, dict) and first else (legacy or {})
+    owner, post_id = _integer(original.get("owner_id")), _integer(original.get("id"))
+    author_id = _integer(original.get("from_id"))
+    date = _date(original.get("date"))
+    text = original.get("text")
+    text = text if isinstance(text, str) else None
+    attachments = _original_attachments(original.get("attachments"))
+    if _deleted(original) or original.get("is_unavailable") is True or original.get("can_access") is False:
+        text, attachments = None, []
+    available = bool((text or "").strip() or attachments)
+    return {
+        "is_repost": True,
+        "original": {
+            "status": "available" if available else "unavailable",
+            "id": post_id,
+            "owner_id": owner,
+            "author_id": author_id,
+            "url": f"{VK_URL}/wall{owner}_{post_id}" if owner and post_id and post_id > 0 else None,
+            "author": authors.get(author_id or 0) or original.get("author"),
+            "date": date.isoformat().replace("+00:00", "Z") if date else None,
+            "text": text,
+            "attachments": attachments,
+        },
+    }
+
+
+def _original_lines(original: dict[str, Any] | None, markdown: bool) -> list[str]:
+    if original is None:
+        return []
+    title = "Original post"
+    lines = ["", f"**{title}**" if markdown else title]
+    lines.extend(value for value in (original["url"], original["author"], original["date"]) if value)
+    if original["status"] == "unavailable":
+        return [*lines, "Original post is unavailable."]
+    if original["text"]:
+        lines.extend(["", original["text"]])
+    for item in original["attachments"]:
+        if item["url"]:
+            lines.append(f'{item["type"]}: {item["url"]}')
+    return lines
+
+
 class _LegacyPosts(HTMLParser):
     """Read the post wrapper and its embedded PostContentContainer item."""
 
@@ -177,13 +317,7 @@ class _LegacyPosts(HTMLParser):
                 _integer(item.get("owner_id", owner)) == owner
                 and _integer(item.get("id", post_id)) == post_id
             ):
-                text = item.get("text", "")
-                if isinstance(text, str):
-                    text = re.sub(
-                        r"<(script|style)\b[^>]*>.*?</\1>", "", text, flags=re.I | re.S
-                    )
-                    text = re.sub(r"<br\s*/?>", "\n", text, flags=re.I)
-                    text = unescape(re.sub(r"<[^>]+>", "", text))
+                text = _legacy_text(item.get("text", ""))
                 self.items.append(
                     {**item, "owner_id": owner, "id": post_id, "text": text}
                 )
@@ -343,6 +477,7 @@ def _next_wall_page(
 class VKWallFetcher(BaseFetcher):
     """Extract one public VK page with no account login."""
 
+    cache_version = 2
     request_only_options = frozenset({"continuation"})
 
     @property
@@ -402,6 +537,7 @@ class VKWallFetcher(BaseFetcher):
 
         path, expected_owner = target
         continuing = "continuation" in options
+        legacy_reposts = {}
         if continuing:
             owner, response, context = _next_wall_page(options["continuation"], path, expected_owner)
         else:
@@ -413,6 +549,7 @@ class VKWallFetcher(BaseFetcher):
             except requests.RequestException:
                 raise FetchError("Failed to fetch VK wall") from None
             owner, response = _wall_response(page.text, expected_owner)
+            legacy_reposts = _legacy_reposts(page.text)
             context = _wall_context(page.text) if output_format == "json" else {}
         canonical_url = f"{VK_URL}/wall{owner}"
         authors = _author_names(response)
@@ -426,9 +563,15 @@ class VKWallFetcher(BaseFetcher):
                 continue
             post_id = _integer(item.get("id"))
             text = item.get("text", "")
-            if post_id is None or post_id <= 0 or not isinstance(text, str):
+            if post_id is None or post_id <= 0:
                 unreadable = True
                 continue
+            repost = _repost_fields(item, authors, legacy_reposts.get((owner, post_id)))
+            if not isinstance(text, str):
+                if not repost["is_repost"]:
+                    unreadable = True
+                    continue
+                text = ""
             seen.add(post_id)
             is_pinned = item.get("is_pinned") is True or _integer(item.get("is_pinned")) == 1
             if post_id in emitted or (skip_pinned and is_pinned):
@@ -443,6 +586,7 @@ class VKWallFetcher(BaseFetcher):
                     "date": date.isoformat().replace("+00:00", "Z") if date else None,
                     "author": authors.get(_integer(item.get("from_id")) or 0),
                     "is_pinned": is_pinned,
+                    **repost,
                 }
             )
         if unreadable and not seen:
@@ -501,6 +645,7 @@ class VKWallFetcher(BaseFetcher):
             lines.extend(value for value in (post["date"], post["author"]) if value)
             if post["text"]:
                 lines.extend(["", post["text"]])
+            lines.extend(_original_lines(post["original"], markdown))
         return "\n".join(lines)
 
 

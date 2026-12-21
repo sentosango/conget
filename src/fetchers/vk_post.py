@@ -14,8 +14,12 @@ from src.fetchers.vk_wall import (
     VK_URL,
     _author_names,
     _date,
+    _deleted,
     _integer,
     _LegacyPosts,
+    _legacy_reposts,
+    _original_lines,
+    _repost_fields,
     _vk_targets,
 )
 
@@ -76,7 +80,7 @@ def _matching_post(items: list[Any], owner: int, post_id: int) -> dict[str, Any]
 
 def _read_post(
     source: str, owner: int, post_id: int
-) -> tuple[dict[str, Any], str | None]:
+) -> tuple[dict[str, Any], str | None, dict[int, str]]:
     decoder = json.JSONDecoder()
     for match in POST_METHOD.finditer(source):
         try:
@@ -90,20 +94,21 @@ def _read_post(
         if isinstance(items, list):
             item = _matching_post(items, owner, post_id)
             if item is not None:
-                return item, _author_names(response).get(
-                    _integer(item.get("from_id")) or 0
-                )
+                authors = _author_names(response)
+                return item, authors.get(_integer(item.get("from_id")) or 0), authors
 
     legacy = _LegacyPost(owner, post_id)
     legacy.feed(source)
     item = _matching_post(legacy.items, owner, post_id)
     if item is not None:
-        return item, legacy.author
+        return item, legacy.author, {}
     raise FetchError("VK did not return the requested public post")
 
 
 class VKPostFetcher(BaseFetcher):
     """Extract a public VK post without an API token."""
+
+    cache_version = 2
 
     @property
     def metadata(self) -> FetcherMetadata:
@@ -139,15 +144,16 @@ class VKPostFetcher(BaseFetcher):
         except requests.RequestException as exc:
             raise FetchError(f"Failed to fetch VK post: {exc}") from exc
 
-        item, author = _read_post(page.text, owner, post_id)
-        if any(
-            flag is True or _integer(flag) == 1
-            for flag in (item.get("is_deleted"), item.get("deleted"))
-        ):
+        item, author, authors = _read_post(page.text, owner, post_id)
+        if _deleted(item):
             raise FetchError("VK post was deleted")
+        fallback = _legacy_reposts(page.text).get((owner, post_id))
+        repost = _repost_fields(item, authors, fallback)
         text = item.get("text")
         if not isinstance(text, str) or not text.strip():
-            raise FetchError("VK post has no readable text")
+            if not repost["is_repost"]:
+                raise FetchError("VK post has no readable text")
+            text = ""
         date = _date(item.get("date"))
         data = {
             "id": post_id,
@@ -156,6 +162,7 @@ class VKPostFetcher(BaseFetcher):
             "text": text,
             "author": author,
             "date": date.isoformat().replace("+00:00", "Z") if date else None,
+            **repost,
         }
         if output_format == "json":
             content = json.dumps(data, ensure_ascii=False, indent=2)
@@ -168,9 +175,10 @@ class VKPostFetcher(BaseFetcher):
             lines = [
                 link,
                 *(value for value in (author, data["date"]) if value),
-                "",
-                text,
             ]
+            if text:
+                lines.extend(["", text])
+            lines.extend(_original_lines(data["original"], output_format == "markdown"))
             content = "\n".join(lines)
         return FetchResult(
             content=content,

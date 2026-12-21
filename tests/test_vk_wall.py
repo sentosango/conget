@@ -23,14 +23,14 @@ POSTS = [
 ]
 
 
-def page(items=POSTS, count=100, domain=-123):
+def page(items=POSTS, count=100, domain=-123, groups=None):
     data = {
         "method": "wall.get",
         "request": {"domain": domain},
         "response": {
             "count": count,
             "items": items,
-            "groups": [{"id": 123, "name": "Example"}],
+            "groups": [{"id": 123, "name": "Example"}] if groups is None else groups,
         },
     }
     return (
@@ -74,13 +74,16 @@ class VKWallTests(unittest.TestCase):
         post.return_value = response("")
         post.return_value.json.return_value = {"response": {
             "count": 100,
-            "items": [{"id": 7, "owner_id": -123, "text": "Next page"}],
+            "items": [{"id": 7, "owner_id": -123, "text": "Next page", "copy_history": [
+                {"id": 1, "owner_id": -456, "text": "Original on next page"},
+            ]}],
             "next_from": "opaque:page-3",
         }}
         following = json.loads(self.fetcher.fetch(URL, "json", {
             "continuation": first["continuation"],
         }).content)
         self.assertEqual([x["id"] for x in following["posts"]], [7])
+        self.assertEqual(following["posts"][0]["original"]["text"], "Original on next page")
         self.assertEqual(following["continuation"]["cursor"], "opaque:page-3")
         self.assertEqual(following["continuation"]["token"], first["continuation"]["token"])
         get.assert_called_once()
