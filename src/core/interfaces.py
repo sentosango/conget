@@ -188,6 +188,10 @@ class BaseFetcher(ABC):
                     help='Fetcher options as JSON (e.g., \'{"option": "value"}\')',
                 ),
             ] = None,
+            no_cache: Annotated[
+                bool,
+                typer.Option("--no-cache", help="Fetch fresh content without reading or writing the cache"),
+            ] = False,
         ) -> None:
             # Setup logging
             logging.basicConfig(level=logging.DEBUG if verbose else logging.WARNING)
@@ -231,7 +235,7 @@ class BaseFetcher(ABC):
                 result = fetcher.fetch_with_cache(
                     url,
                     output_format=format_val,
-                    cache_ttl=get_default_cache_ttl(),
+                    cache_ttl=0 if no_cache else get_default_cache_ttl(),
                     fetch_options=merged_options if merged_options else None,
                 )
                 print(result.content)

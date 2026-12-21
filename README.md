@@ -66,6 +66,15 @@ conget analyze <url1> <url2> ...
 conget mcp
 ```
 
+### Запрос без кеша
+
+Флаг `--no-cache` получает свежий ответ для одного вызова. Он не читает, не обновляет и не удаляет существующий кеш.
+
+```bash
+conget fetch https://example.com --no-cache
+conget-telegram-post https://t.me/durov/352 --no-cache
+```
+
 ### Специализированные CLI
 
 Каждый фетчер имеет собственную CLI:

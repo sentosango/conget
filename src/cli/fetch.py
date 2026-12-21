@@ -155,6 +155,10 @@ def fetch(
             "--options", help='Fetcher options as JSON (e.g., \'{"option": "value"}\')'
         ),
     ] = None,
+    no_cache: Annotated[
+        bool,
+        typer.Option("--no-cache", help="Fetch fresh content without reading or writing the cache"),
+    ] = False,
 ):
     """Execute the fetch command.
 
@@ -164,6 +168,7 @@ def fetch(
         format: Output format.
         list_fetchers: List all available fetchers for URL.
         options: Fetcher options as JSON.
+        no_cache: Bypass cache reads and writes for this request.
     """
     try:
         fetchers = get_fetchers()
@@ -236,7 +241,7 @@ def fetch(
         result = fetcher_instance.fetch_with_cache(
             url=url,
             output_format=output_format,
-            cache_ttl=get_default_cache_ttl(),
+            cache_ttl=0 if no_cache else get_default_cache_ttl(),
             fetch_options=fetcher_options,
         )
         print(result.content)
