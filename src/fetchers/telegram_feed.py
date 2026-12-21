@@ -132,7 +132,7 @@ def _parse_page(page: str, channel: str, page_url: str) -> dict:
     return {"url": f"{TELEGRAM}/{channel}", "posts": posts, "continuation": continuation}
 
 
-class TelegramChannelFetcher(BaseFetcher):
+class TelegramFeedFetcher(BaseFetcher):
     """Fetch structured posts from one page of a public channel."""
 
     request_only_options = frozenset({"continuation"})
@@ -140,7 +140,7 @@ class TelegramChannelFetcher(BaseFetcher):
     @property
     def metadata(self) -> FetcherMetadata:
         return FetcherMetadata(
-            name="telegram-channel",
+            name="telegram-feed",
             description="Fetch posts from one public Telegram channel page",
             is_special=True,
             supported_formats=["markdown", "text", "json"],
@@ -199,7 +199,7 @@ class TelegramChannelFetcher(BaseFetcher):
 
 
 def cli() -> None:
-    TelegramChannelFetcher.run_cli(url_help="Public Telegram channel URL (t.me/channel)")
+    TelegramFeedFetcher.run_cli(url_help="Public Telegram channel URL (t.me/channel)")
 
 
 if __name__ == "__main__":

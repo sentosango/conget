@@ -5,7 +5,7 @@ from unittest.mock import patch
 import requests
 
 from src.core.exceptions import FetchError, HTTPError, RateLimitError, ValidationError
-from src.fetchers.telegram_channel import TelegramChannelFetcher
+from src.fetchers.telegram_feed import TelegramFeedFetcher
 from src.fetchers.telegram_post import TelegramPostFetcher
 
 
@@ -39,9 +39,12 @@ def response(html="", status=200, headers=None):
     return r
 
 
-class TelegramChannelTest(unittest.TestCase):
+class TelegramFeedTest(unittest.TestCase):
     def setUp(self):
-        self.fetcher = TelegramChannelFetcher()
+        self.fetcher = TelegramFeedFetcher()
+
+    def test_fetcher_name(self):
+        self.assertEqual(self.fetcher.metadata.name, "telegram-feed")
 
     def test_channel_and_post_routes_do_not_overlap(self):
         for url in (URL, URL + "/", "https://t.me/s/Example"):
@@ -52,7 +55,7 @@ class TelegramChannelTest(unittest.TestCase):
         self.assertFalse(self.fetcher.can_fetch("https://t.me/share"))
         self.assertFalse(self.fetcher.can_fetch("https://not-telegram.test/example"))
 
-    @patch("src.fetchers.telegram_channel.requests.get")
+    @patch("src.fetchers.telegram_feed.requests.get")
     def test_posts_and_continuation(self, get):
         get.side_effect = [
             response(page(
@@ -63,7 +66,9 @@ class TelegramChannelTest(unittest.TestCase):
             )),
             response(page(post(9))),
         ]
-        first = json.loads(self.fetcher.fetch(URL, "json").content)
+        result = self.fetcher.fetch(URL, "json")
+        self.assertEqual(result.fetcher_name, "telegram-feed")
+        first = json.loads(result.content)
         self.assertEqual(first["continuation"], OLDER)
         self.assertEqual([p["id"] for p in first["posts"]], [10, 11, 12])
         self.assertEqual(first["posts"][0]["date"], "2026-12-18T07:00:00Z")
@@ -79,7 +84,7 @@ class TelegramChannelTest(unittest.TestCase):
         self.assertEqual([call.args[0] for call in get.call_args_list], [FIRST_PAGE, OLDER])
         self.assertTrue(all(not call.kwargs["allow_redirects"] for call in get.call_args_list))
 
-    @patch("src.fetchers.telegram_channel.requests.get")
+    @patch("src.fetchers.telegram_feed.requests.get")
     def test_invalid_continuation_is_rejected_before_any_request(self, get):
         for bad in (None, "/s/example?before=9", "https://evil.test/s/example?before=9",
                     "https://t.me/s/other?before=9", OLDER + "&after=1"):
@@ -87,7 +92,7 @@ class TelegramChannelTest(unittest.TestCase):
                 self.fetcher.fetch(URL, "json", {"continuation": bad})
         get.assert_not_called()
 
-    @patch("src.fetchers.telegram_channel.requests.get")
+    @patch("src.fetchers.telegram_feed.requests.get")
     def test_bad_page_cannot_be_mistaken_for_empty_channel(self, get):
         for bad in ("<html>login</html>", page(), page(post(2, date="tomorrow")),
                     page(post(2, channel="foreign")), page(post(2), older="https://evil.test/")):
@@ -95,13 +100,13 @@ class TelegramChannelTest(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(FetchError):
                 self.fetcher.fetch(URL, "json")
 
-    @patch("src.fetchers.telegram_channel.requests.get")
+    @patch("src.fetchers.telegram_feed.requests.get")
     def test_pagination_loop_is_not_returned(self, get):
         get.return_value = response(page(post(9), older=OLDER))
         with self.assertRaises(FetchError):
             self.fetcher.fetch(URL, "json", {"continuation": OLDER})
 
-    @patch("src.fetchers.telegram_channel.requests.get")
+    @patch("src.fetchers.telegram_feed.requests.get")
     def test_rate_limit_and_other_http_errors(self, get):
         get.return_value = response(status=429, headers={"Retry-After": "17"})
         with self.assertRaises(RateLimitError) as err:
@@ -112,7 +117,7 @@ class TelegramChannelTest(unittest.TestCase):
             self.fetcher.fetch(URL, "text")
         self.assertEqual(err.exception.status_code, 403)
 
-    @patch("src.fetchers.telegram_channel.requests.get")
+    @patch("src.fetchers.telegram_feed.requests.get")
     def test_human_formats_keep_unavailable_post_and_older_link(self, get):
         get.return_value = response(page(post(
             11, '<div class="tgme_widget_message_unsupported">Open Telegram</div>'

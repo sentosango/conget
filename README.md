@@ -86,8 +86,8 @@ conget-myshows-movie https://myshows.me/movie/331468/
 # Telegram посты
 conget-telegram-post https://t.me/durov/352
 
-# Публичный Telegram-канал
-conget-telegram-channel https://t.me/deksden_notes --format json
+# Лента публичного Telegram-канала
+conget-telegram-feed https://t.me/deksden_notes --format json
 
 # Публичная запись VK
 conget-vk-post https://vk.ru/wall-203344290_1006 --format json
@@ -96,13 +96,13 @@ conget-vk-post https://vk.ru/wall-203344290_1006 --format json
 conget-vk-wall https://vk.ru/kodimua --format json
 ```
 
-### Публичные Telegram-каналы
+### Ленты публичных Telegram-каналов
 
-`telegram-channel` принимает ссылку вида `https://t.me/<канал>` или `https://t.me/s/<канал>` и читает одну страницу публичной веб-ленты без входа. Для ссылки на отдельный пост по-прежнему используется `telegram-post`.
+`telegram-feed` принимает ссылку вида `https://t.me/<канал>` или `https://t.me/s/<канал>` и читает одну страницу публичной веб-ленты без входа. Для ссылки на отдельный пост по-прежнему используется `telegram-post`.
 
 ```bash
-conget fetch https://t.me/deksden_notes --format json
-conget-telegram-channel https://t.me/deksden_notes --format json \
+conget fetch https://t.me/deksden_notes -F telegram-feed --format json
+conget-telegram-feed https://t.me/deksden_notes --format json \
   --options '{"continuation":"https://t.me/s/deksden_notes?before=1633"}'
 ```
 
