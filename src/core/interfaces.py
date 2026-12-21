@@ -24,6 +24,9 @@ class BaseFetcher(ABC):
     # These options may be passed by the caller, but are not persistent settings.
     request_only_options: frozenset[str] = frozenset()
 
+    # Bump when cached output from an older version is no longer valid.
+    cache_version: int | None = None
+
     @property
     @abstractmethod
     def metadata(self) -> FetcherMetadata:
@@ -101,6 +104,9 @@ class BaseFetcher(ABC):
             output_format=output_format,
             options=fetch_options if fetch_options else None,
         )
+
+        if self.cache_version is not None:
+            cache_key = f"v{self.cache_version}|{cache_key}"
 
         cached = cache.get(cache_key, ttl=cache_ttl)
         if cached is not None:

@@ -10,11 +10,14 @@ import re
 from typing import Any, Dict
 
 import trafilatura
+from bs4 import BeautifulSoup
 
 from src.core.exceptions import FetchError, UnsupportedFormatError
-from src.core.formatters import markdown_to_text
 from src.core.interfaces import BaseFetcher
 from src.core.types import ConfigOption, FetcherMetadata, FetchResult
+from src.fetchers._telegram_message import (
+    extract_forwarded_from, extract_message_text, format_message,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +48,8 @@ class TelegramPostFetcher(BaseFetcher):
     Extracts content from Telegram public channel/group posts using the
     embed API (no authentication required).
     """
+
+    cache_version = 6
 
     @property
     def metadata(self) -> FetcherMetadata:
@@ -112,6 +117,14 @@ class TelegramPostFetcher(BaseFetcher):
         if downloaded is None:
             raise FetchError(f"Failed to fetch URL: {url}")
 
+        soup = BeautifulSoup(downloaded, "html.parser")
+        expected_post = f"{channel.lower()}/{post_id}"
+        message = next((
+            node for node in soup.select(".tgme_widget_message[data-post]")
+            if node["data-post"].lower() == expected_post
+        ), None)
+        forwarded_from = extract_forwarded_from(message) if message is not None else None
+
         # Extract metadata
         tg_meta = trafilatura.extract_metadata(downloaded)
 
@@ -120,17 +133,20 @@ class TelegramPostFetcher(BaseFetcher):
             fetch_options.get("include_links", True) if fetch_options else True
         )
 
-        text_content = trafilatura.extract(
-            downloaded,
-            output_format="markdown",
-            include_comments=False,
-            include_tables=True,
-            include_images=True,
-            include_formatting=True,
-            include_links=include_links,
-            with_metadata=False,  # We'll add our own metadata
+        text_content = (
+            extract_message_text(message, include_links=include_links) if message is not None else ""
         )
-
+        if not text_content:
+            text_content = trafilatura.extract(
+                downloaded,
+                output_format="markdown",
+                include_comments=False,
+                include_tables=True,
+                include_images=True,
+                include_formatting=True,
+                include_links=include_links,
+                with_metadata=False,
+            )
         if text_content is None:
             raise FetchError(f"Failed to extract content from: {url}")
 
@@ -142,10 +158,12 @@ class TelegramPostFetcher(BaseFetcher):
             "author": tg_meta.author if tg_meta else None,
             "date": tg_meta.date if tg_meta else None,
             "text": text_content,
+            "is_forwarded": forwarded_from is not None,
+            "forwarded_from": forwarded_from,
         }
 
         # Format output
-        content = self._format_output(post_data, output_format)
+        content = self._format_output(post_data, output_format, include_links=include_links)
 
         return FetchResult(
             content=content,
@@ -155,7 +173,9 @@ class TelegramPostFetcher(BaseFetcher):
             metadata=post_data,
         )
 
-    def _format_output(self, data: dict[str, Any], output_format: str) -> str:
+    def _format_output(
+        self, data: dict[str, Any], output_format: str, *, include_links: bool = True
+    ) -> str:
         """Format post data for output.
 
         Args:
@@ -168,32 +188,16 @@ class TelegramPostFetcher(BaseFetcher):
         if output_format == "json":
             return json.dumps(data, indent=2, ensure_ascii=False)
 
-        # Build markdown
-        lines = [
-            f"# {data['author'] or data['channel']}",
-            "",
-            f"**Channel:** {data['channel']}",
-            f"**URL:** {data['url']}",
-        ]
-
-        if data.get("date"):
-            lines.append(f"**Date:** {data['date']}")
-
-        lines.extend(
-            [
-                "",
-                "## Post",
-                "",
-                data["text"],
-            ]
+        plain = output_format == "text"
+        title = data["author"] or data["channel"]
+        if not plain:
+            title = f"# {title}"
+        block = format_message(
+            channel=data["channel"], url=data["url"], date=data["date"],
+            source=data["forwarded_from"], text=data["text"],
+            plain=plain, include_links=include_links,
         )
-
-        markdown = "\n".join(lines)
-
-        if output_format == "text":
-            return markdown_to_text(markdown)
-
-        return markdown
+        return f"{title}\n\n{block}"
 
 
 def cli():

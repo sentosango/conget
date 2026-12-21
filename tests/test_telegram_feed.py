@@ -85,6 +85,99 @@ class TelegramFeedTest(unittest.TestCase):
         self.assertTrue(all(not call.kwargs["allow_redirects"] for call in get.call_args_list))
 
     @patch("src.fetchers.telegram_feed.requests.get")
+    def test_forwarded_metadata_only_from_explicit_telegram_marker(self, get):
+        body = '<div class="tgme_widget_message_text">Текст</div>'
+
+        def forwarded(source):
+            return ('<div class="tgme_widget_message_forwarded_from accent_color">'
+                    f'Forwarded from&nbsp;{source}</div>')
+
+        name_class = 'class="tgme_widget_message_forwarded_from_name"'
+        original = "https://t.me/source_channel/697"
+        markup_with_link = forwarded(
+            f'<a {name_class} href="{original}"><span dir="auto">Канал</span></a>'
+        )
+        name_only = forwarded(f'<span {name_class}>Alexey Demochko</span>')
+        channel_link = forwarded(f'<a {name_class} href="https://t.me/source_channel">Канал</a>')
+        text_only = (
+            '<div class="tgme_widget_message_text">Forwarded from Alexey Demochko</div>'
+        )
+        get.return_value = response(page(
+            post(10, markup_with_link + body),
+            post(11, name_only + body),
+            post(12, channel_link + body),
+            post(13, text_only),
+            post(14, '<div class="tgme_widget_message_unsupported">Open Telegram</div>'),
+            post(15, forwarded("") + body),
+        ))
+
+        posts = json.loads(self.fetcher.fetch(URL, "json").content)["posts"]
+        self.assertEqual([item["is_forwarded"] for item in posts],
+                         [True, True, True, False, False, True])
+        self.assertEqual([item["forwarded_from"] for item in posts], [
+            {"name": "Канал", "url": original},
+            {"name": "Alexey Demochko", "url": None},
+            {"name": "Канал", "url": None},
+            None,
+            None,
+            {"name": None, "url": None},
+        ])
+        self.assertEqual(posts[0]["url"], URL + "/10")
+        self.assertEqual(posts[0]["text"], "Текст")
+        self.assertEqual(posts[4]["content_status"], "unavailable")
+
+    @patch("src.fetchers.telegram_feed.requests.get")
+    def test_human_formats_show_forwarded_source_before_post_body(self, get):
+        body = '<div class="tgme_widget_message_text">Example body</div>'
+        original = "https://t.me/source_channel/697"
+        source = ('<div class="tgme_widget_message_forwarded_from">'
+                  f'<a class="tgme_widget_message_forwarded_from_name" href="{original}">'
+                  '[Source]</a></div>')
+        hidden = '<div class="tgme_widget_message_forwarded_from">Forwarded from</div>'
+        get.return_value = response(page(post(10, source + body), post(11, hidden + body),
+                                         post(12, body)))
+
+        markdown = self.fetcher.fetch(URL, "markdown").content
+        self.assertIn(
+            f"**URL:** {URL}/10  \n**Date:** 2026-12-18  \n"
+            f"**Forwarded from:** \\[Source\\] (<{original}>)\n\n## Post\n\nExample body",
+            markdown,
+        )
+        plain = self.fetcher.fetch(URL, "text").content
+        self.assertIn(
+            f"URL: {URL}/10\nDate: 2026-12-18\n"
+            f"Forwarded from: [Source] ({original})\n\nPost\n\nExample body",
+            plain,
+        )
+        self.assertIn("**Forwarded from:** Unknown\n\n## Post", markdown)
+        self.assertIn("Forwarded from: Unknown\n\nPost", plain)
+        self.assertEqual(markdown.count("**Forwarded from:**"), 2)
+
+    @patch("src.fetchers.telegram_feed.requests.get")
+    @patch("src.fetchers.telegram_post.trafilatura.fetch_url")
+    @patch("src.fetchers.telegram_post.trafilatura.extract_metadata")
+    def test_feed_and_single_post_render_identical_message_blocks(self, metadata, download, get):
+        metadata.return_value.date = "2026-12-18"
+        metadata.return_value.author = "Example"
+        message = post(10, """
+            <div class="tgme_widget_message_forwarded_from">
+              <a class="tgme_widget_message_forwarded_from_name"
+                 href="https://t.me/source/42">Source</a>
+            </div>
+            <div class="tgme_widget_message_text">Line<br><br>Paragraph</div>
+        """)
+        get.return_value = response(page(message.replace(
+            "Paragraph", 'Paragraph <a href="?q=%23topic">#topic</a>'
+        )))
+        download.return_value = message.replace("Paragraph", "Paragraph #topic")
+        for fmt in ("markdown", "text"):
+            with self.subTest(format=fmt):
+                feed = self.fetcher.fetch(URL, fmt).content
+                single = TelegramPostFetcher().fetch(URL + "/10", fmt).content
+                self.assertEqual(feed.split("\n\n", 1)[1], single.split("\n\n", 1)[1])
+                self.assertTrue(feed.endswith("Line\n\nParagraph #topic"))
+
+    @patch("src.fetchers.telegram_feed.requests.get")
     def test_invalid_continuation_is_rejected_before_any_request(self, get):
         for bad in (None, "/s/example?before=9", "https://evil.test/s/example?before=9",
                     "https://t.me/s/other?before=9", OLDER + "&after=1"):

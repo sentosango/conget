@@ -16,11 +16,12 @@ from src.core.exceptions import (
     UnsupportedFormatError,
     ValidationError,
 )
-from src.core.formatters import html_to_markdown, markdown_to_text
 from src.core.interfaces import BaseFetcher
 from src.core.types import ConfigOption, FetcherMetadata, FetchResult
+from src.fetchers._telegram_message import (
+    TELEGRAM, extract_forwarded_from, extract_message_text, format_message,
+)
 
-TELEGRAM = "https://t.me"
 CHANNEL_URL = re.compile(r"https?://(?:www\.)?t\.me/(?:s/)?([a-zA-Z0-9_]+)/?")
 OLDER_PAGE = re.compile(r"/s/([a-zA-Z0-9_]+)\?before=([1-9][0-9]*)")
 SERVICE_PATHS = frozenset({"s", "c", "joinchat", "share", "proxy", "socks", "login",
@@ -98,14 +99,14 @@ def _parse_page(page: str, channel: str, page_url: str) -> dict:
         except ValueError as exc:
             raise FetchError(f"Telegram post {post_id} has an invalid publication date") from exc
 
-        text_node = message.select_one(".tgme_widget_message_text")
-        text = html_to_markdown(text_node.decode_contents(), strip_links=False).strip() if text_node else ""
+        text = extract_message_text(message)
         unavailable = message.select_one(
             ".tgme_widget_message_unsupported, .tgme_widget_message_fullscreen"
         ) or any(
             link.get_text(" ", strip=True).lower() == "view in telegram"
             for link in message.select("a")
         )
+        forwarded_from = extract_forwarded_from(message)
         posts.append({
             "id": int(post_id),
             "url": f"{TELEGRAM}/{channel}/{post_id}",
@@ -113,6 +114,8 @@ def _parse_page(page: str, channel: str, page_url: str) -> dict:
             "text": text or None,
             "content_status": "available" if text else
                               "unavailable" if unavailable else "no_text",
+            "is_forwarded": forwarded_from is not None,
+            "forwarded_from": forwarded_from,
         })
         seen.add(post_id)
 
@@ -135,6 +138,7 @@ def _parse_page(page: str, channel: str, page_url: str) -> dict:
 class TelegramFeedFetcher(BaseFetcher):
     """Fetch structured posts from one page of a public channel."""
 
+    cache_version = 3
     request_only_options = frozenset({"continuation"})
 
     @property
@@ -185,17 +189,24 @@ class TelegramFeedFetcher(BaseFetcher):
     def _format_output(self, data: dict, output_format: str) -> str:
         if output_format == "json":
             return json.dumps(data, ensure_ascii=False, indent=2)
-        lines = ["# Telegram channel", data["url"]]
+        plain = output_format == "text"
+        header = "Telegram channel" if plain else "# Telegram channel"
+        channel = data["url"].rsplit("/", 1)[-1]
+        blocks = []
         for post in data["posts"]:
             body = post["text"] or (
                 "Not available in the web preview." if post["content_status"] == "unavailable"
                 else "No text in this post."
             )
-            lines.extend(["", f"## {post['date']}", post["url"], "", body])
+            blocks.append(format_message(
+                channel=channel, url=post["url"], date=post["date"],
+                source=post["forwarded_from"], text=body, plain=plain,
+            ))
+        separator = "\n\n" if plain else "\n\n---\n\n"
+        sections = [f"{header}\n{data['url']}", separator.join(blocks)]
         if data["continuation"]:
-            lines.extend(["", f"Older posts: {data['continuation']}"])
-        markdown = "\n".join(lines)
-        return markdown_to_text(markdown) if output_format == "text" else markdown
+            sections.append(f"Older posts: {data['continuation']}")
+        return "\n\n".join(sections)
 
 
 def cli() -> None:
