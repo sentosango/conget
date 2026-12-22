@@ -80,6 +80,7 @@ class YoutubePlaylistFetcher(BaseFetcher):
             name="youtube-playlist",
             description="Fetcher for YouTube playlist metadata (using yt-dlp)",
             is_special=True,
+            priority=5,
             supported_formats=["markdown", "text", "json"],
             config_options={
                 "lang": ConfigOption(

@@ -40,7 +40,7 @@ Conget — простая CLI библиотека для получения в�
 ### Плагинная архитектура через entry-points
 - Все фетчеры регистрируются через `[project.entry-points."conget.fetchers"]` в pyproject.toml
 - Автоматическая загрузка фетчеров из entry-points через `get_fetchers()`
-- Специализированные фетчеры (is_special=True) имеют приоритет над универсальным
+- Специализированные фетчеры (is_special=True) имеют приоритет над универсальными; внутри группы сначала больший `priority` (по умолчанию 0), затем имя. `default-defuddle` и `default-trafilatura` остаются последними резервными вариантами в этом порядке.
 
 ### Flat structure (минимум слоев)
 - Один файл на фетчер в `src/fetchers/` без вложенных папок
@@ -49,7 +49,7 @@ Conget — простая CLI библиотека для получения в�
 
 ### Базовый интерфейс BaseFetcher
 Все фетчеры наследуют от `BaseFetcher`:
-- **Свойство `metadata`:** `FetcherMetadata` с name, description, is_special, supported_formats, config_options
+- **Свойство `metadata`:** `FetcherMetadata` с name, description, is_special, supported_formats, config_options, priority
 - **Метод `can_fetch(url)`:** проверяет, может ли фетчер обработать URL
 - **Метод `fetch(url, format)`:** возвращает `FetchResult` с контентом и метаданными
 - **Метод `run_cli()`:** стандартная CLI-обертка для фетчера

@@ -71,6 +71,7 @@ class YoutubeVideoFetcher(BaseFetcher):
             name="youtube-video",
             description="Fetcher for YouTube video metadata (using yt-dlp)",
             is_special=True,
+            priority=10,
             supported_formats=["markdown", "text", "json"],
             config_options={
                 "lang": ConfigOption(

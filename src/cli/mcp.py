@@ -8,8 +8,7 @@ from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import Tool, TextContent
 
-from src.core.registry import get_fetchers
-from src.cli.fetch import select_best_fetcher
+from src.core.registry import get_fetchers, ordered_fetchers, select_best_fetcher
 from src.core.config import get_default_format, get_default_cache_ttl, merge_cli_options
 
 logger = logging.getLogger(__name__)
@@ -132,8 +131,7 @@ async def analyze_urls_handler(arguments: Any) -> list[TextContent]:
         output_lines.append("-" * len(url))
 
         available = []
-        for fetcher_name, cls in fetchers.items():
-            fetcher = cls()
+        for fetcher_name, fetcher in ordered_fetchers(fetchers):
             if fetcher.can_fetch(url):
                 config_options = {}
                 for opt_name, opt_value in fetcher.metadata.config_options.items():
@@ -156,7 +154,7 @@ async def analyze_urls_handler(arguments: Any) -> list[TextContent]:
             output_lines.append("  No fetchers available for this URL")
             continue
 
-        for f in sorted(available, key=lambda x: (not x["special"], x["name"])):
+        for f in available:
             special_marker = " [SPECIAL]" if f["special"] else ""
             output_lines.append(f"  {f['name']}{special_marker}")
             output_lines.append(f"    Formats: {', '.join(f['formats'])}")

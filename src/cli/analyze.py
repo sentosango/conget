@@ -5,7 +5,7 @@ from typing import Annotated, List
 
 import typer
 
-from src.core.registry import get_fetchers
+from src.core.registry import get_fetchers, ordered_fetchers
 from src.core.types import FetcherMatch
 
 logger = logging.getLogger(__name__)
@@ -38,8 +38,7 @@ def analyze(
         print("-" * len(url))
 
         matches = []
-        for name, cls in fetchers.items():
-            fetcher = cls()
+        for name, fetcher in ordered_fetchers(fetchers):
             if fetcher.can_fetch(url):
                 matches.append(
                     FetcherMatch(
@@ -48,26 +47,9 @@ def analyze(
                         supported_formats=fetcher.metadata.supported_formats,
                         description=fetcher.metadata.description,
                         config_options=fetcher.metadata.config_options,
+                        priority=fetcher.metadata.priority,
                     )
                 )
-
-        # Sort matches to match fetch selection logic:
-        # 1. Special fetchers that can_fetch
-        # 2. Non-special fetchers that can_fetch (except fallbacks)
-        # 3. "default-defuddle" fetcher (preferred fallback)
-        # 4. "default-trafilatura" fetcher
-        # Within each group, sort alphabetically by name
-        def sort_key(m: FetcherMatch) -> tuple[int, str]:
-            if m.is_special:
-                return (0, m.name)
-            elif m.name == "default-defuddle":
-                return (2, m.name)
-            elif m.name == "default-trafilatura":
-                return (3, m.name)
-            else:
-                return (1, m.name)
-
-        matches = sorted(matches, key=sort_key)
 
         if not matches:
             print("  No fetchers available for this URL")

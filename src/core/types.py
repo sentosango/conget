@@ -38,6 +38,7 @@ class FetcherMetadata:
         is_special: Whether this is a specialized fetcher (vs generic)
         supported_formats: List of output formats the fetcher supports
         config_options: Dictionary mapping option names to ConfigOption instances
+        priority: Higher values are preferred within the same selection group
     """
 
     name: str
@@ -45,6 +46,7 @@ class FetcherMetadata:
     is_special: bool
     supported_formats: List[str]
     config_options: Dict[str, ConfigOption] = field(default_factory=dict)
+    priority: int = 0
 
     def __post_init__(self):
         """Validate metadata fields."""
@@ -96,6 +98,7 @@ class FetcherMatch:
         supported_formats: List of formats this fetcher supports
         description: Description of the fetcher
         config_options: Dictionary mapping option names to ConfigOption instances
+        priority: Higher values are preferred within the same selection group
     """
 
     name: str
@@ -103,9 +106,10 @@ class FetcherMatch:
     supported_formats: List[str]
     description: str
     config_options: Dict[str, ConfigOption] = field(default_factory=dict)
+    priority: int = 0
 
     def __lt__(self, other: "FetcherMatch") -> bool:
-        """Sort special fetchers first, then by name.
+        """Sort by selection group, descending priority, then name.
 
         Args:
             other: Another FetcherMatch to compare with
@@ -113,6 +117,12 @@ class FetcherMatch:
         Returns:
             True if this match should come before the other
         """
-        if self.is_special != other.is_special:
-            return self.is_special > other.is_special
-        return self.name < other.name
+        return fetcher_sort_key(self.name, self.is_special, self.priority) < fetcher_sort_key(
+            other.name, other.is_special, other.priority
+        )
+
+
+def fetcher_sort_key(name: str, is_special: bool, priority: int) -> tuple[int, int, str]:
+    """Keep the established fallback order; rank other fetchers within their group."""
+    group = 0 if is_special else {"default-defuddle": 2, "default-trafilatura": 3}.get(name, 1)
+    return (group, -priority, name)

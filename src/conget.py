@@ -11,6 +11,7 @@ from importlib.metadata import entry_points
 
 from src.core.exceptions import RateLimitError
 from src.core.config import get_default_format
+from src.core.registry import ordered_fetchers, select_best_fetcher
 
 logger = logging.getLogger(__name__)
 
@@ -98,39 +99,7 @@ class Conget:
         if not self.fetchers:
             raise ValueError("No fetchers available")
 
-        # First, try to find a specialized fetcher that can handle the URL
-        for name, cls in self.fetchers.items():
-            fetcher = cls()
-            if fetcher.metadata.is_special and fetcher.can_fetch(url):
-                # Check format compatibility
-                if format is None or format in fetcher.metadata.supported_formats:
-                    logger.debug(f"Selected specialized fetcher: {name}")
-                    return name
-
-        # Try non-special fetchers that can handle the URL (except fallbacks)
-        for name, cls in self.fetchers.items():
-            if name in ("default-trafilatura", "default-defuddle"):
-                continue
-            fetcher = cls()
-            if not fetcher.metadata.is_special and fetcher.can_fetch(url):
-                if format is None or format in fetcher.metadata.supported_formats:
-                    logger.debug(f"Selected non-special fetcher: {name}")
-                    return name
-
-        # Fall back to defuddle fetcher (preferred generic fallback)
-        if "default-defuddle" in self.fetchers:
-            logger.debug("Selected default-defuddle fetcher")
-            return "default-defuddle"
-
-        # Fall back to trafilatura fetcher
-        if "default-trafilatura" in self.fetchers:
-            logger.debug("Selected default-trafilatura fetcher")
-            return "default-trafilatura"
-
-        # Fall back to first available fetcher
-        first_name = next(iter(self.fetchers))
-        logger.debug(f"Selected first available fetcher: {first_name}")
-        return first_name
+        return select_best_fetcher(self.fetchers, url, format)
 
     def fetch(
         self,
@@ -226,8 +195,7 @@ class Conget:
 
         available = []
 
-        for name, cls in self.fetchers.items():
-            fetcher = cls()
+        for name, fetcher in ordered_fetchers(self.fetchers):
             if fetcher.can_fetch(url):
                 available.append(
                     {
@@ -237,9 +205,6 @@ class Conget:
                         "special": fetcher.metadata.is_special,
                     }
                 )
-
-        # Sort: special fetchers first, then by name
-        available.sort(key=lambda x: (not x["special"], x["name"]))
 
         return {
             "url": url,
@@ -272,8 +237,7 @@ class Conget:
 
         fetchers_list = []
 
-        for name, cls in self.fetchers.items():
-            fetcher = cls()
+        for name, fetcher in ordered_fetchers(self.fetchers):
 
             # Filter by format if specified
             if format and format not in fetcher.metadata.supported_formats:
@@ -287,9 +251,6 @@ class Conget:
                     "special": fetcher.metadata.is_special,
                 }
             )
-
-        # Sort: special fetchers first, then by name
-        fetchers_list.sort(key=lambda x: (not x["special"], x["name"]))
 
         return fetchers_list
 

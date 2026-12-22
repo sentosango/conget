@@ -9,7 +9,7 @@ import typer
 
 from src.core.config import get_default_cache_ttl, get_default_format, merge_cli_options
 from src.core.exceptions import CongetError, HTTPError, PluginLoadError, RateLimitError
-from src.core.registry import get_fetchers
+from src.core.registry import get_fetchers, ordered_fetchers, select_best_fetcher
 
 logger = logging.getLogger(__name__)
 
@@ -35,67 +35,6 @@ def complete_url(incomplete: str) -> List[str]:
     return []
 
 
-def select_best_fetcher(
-    fetchers: Dict[str, Any], url: str, output_format: str | None = None
-) -> str:
-    """Select best fetcher for a URL and format.
-
-    Priority:
-    1. Specialized fetchers that can handle the URL
-    2. Generic fetchers (default-defuddle, then default-trafilatura)
-    3. First available fetcher
-
-    Args:
-        fetchers: Dictionary of fetcher classes.
-        url: The URL to fetch.
-        output_format: Desired output format (optional).
-
-    Returns:
-        Name of the best fetcher.
-    """
-    logger.debug(f"Selecting best fetcher for URL: {url}")
-
-    # First, try to find a specialized fetcher that can handle the URL
-    for name, cls in fetchers.items():
-        fetcher = cls()
-        if fetcher.metadata.is_special and fetcher.can_fetch(url):
-            # Check format compatibility
-            if (
-                output_format is None
-                or output_format in fetcher.metadata.supported_formats
-            ):
-                logger.debug(f"Selected specialized fetcher: {name}")
-                return name
-
-    # Try non-special fetchers that can handle the URL (except fallbacks)
-    for name, cls in fetchers.items():
-        if name in ("default-trafilatura", "default-defuddle"):
-            continue
-        fetcher = cls()
-        if not fetcher.metadata.is_special and fetcher.can_fetch(url):
-            if (
-                output_format is None
-                or output_format in fetcher.metadata.supported_formats
-            ):
-                logger.debug(f"Selected non-special fetcher: {name}")
-                return name
-
-    # Fall back to defuddle fetcher (preferred generic fallback)
-    if "default-defuddle" in fetchers:
-        logger.debug("Selected default-defuddle fetcher")
-        return "default-defuddle"
-
-    # Fall back to trafilatura fetcher
-    if "default-trafilatura" in fetchers:
-        logger.debug("Selected default-trafilatura fetcher")
-        return "default-trafilatura"
-
-    # Fall back to first available fetcher
-    first_name = next(iter(fetchers))
-    logger.debug(f"Selected first available fetcher: {first_name}")
-    return first_name
-
-
 def list_available_fetchers(url: str) -> List[Dict[str, Any]]:
     """List all fetchers that can handle a URL.
 
@@ -110,8 +49,7 @@ def list_available_fetchers(url: str) -> List[Dict[str, Any]]:
     fetchers = get_fetchers()
     available = []
 
-    for name, cls in fetchers.items():
-        fetcher = cls()
+    for name, fetcher in ordered_fetchers(fetchers):
         if fetcher.can_fetch(url):
             available.append(
                 {
