@@ -8,16 +8,13 @@ from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import Tool, TextContent
 
+from src.core import short_links
+from src.core.exceptions import CongetError
 from src.core.registry import get_fetchers, ordered_fetchers, select_best_fetcher
 from src.core.config import get_default_format, get_default_cache_ttl, merge_cli_options
 
 logger = logging.getLogger(__name__)
 
-# Create MCP server
-app = Server("conget-mcp")
-
-
-@app.list_tools()
 async def list_tools() -> list[Tool]:
     """List available MCP tools."""
     return [
@@ -77,6 +74,11 @@ async def fetch_url_handler(arguments: Any) -> list[TextContent]:
 
     fetchers = get_fetchers()
 
+    try:
+        url = await asyncio.to_thread(short_links.resolve_short_url, url)
+    except CongetError as e:
+        return [TextContent(type="text", text=f"Error: {e}")]
+
     if fetcher_name:
         if fetcher_name not in fetchers:
             return [
@@ -126,7 +128,13 @@ async def analyze_urls_handler(arguments: Any) -> list[TextContent]:
 
     output_lines = []
 
-    for url in urls:
+    for original_url in urls:
+        try:
+            url = await asyncio.to_thread(short_links.resolve_short_url, original_url)
+        except CongetError as e:
+            output_lines.append(f"Error resolving {original_url}: {e}")
+            continue
+
         output_lines.append(f"\n{url}:")
         output_lines.append("-" * len(url))
 
@@ -169,7 +177,6 @@ async def analyze_urls_handler(arguments: Any) -> list[TextContent]:
     return [TextContent(type="text", text="\n".join(output_lines))]
 
 
-@app.call_tool()
 async def call_tool_handler(name: str, arguments: Any) -> list[TextContent]:
     """Route tool calls to appropriate handlers."""
     handlers = {
@@ -181,6 +188,26 @@ async def call_tool_handler(name: str, arguments: Any) -> list[TextContent]:
         return [TextContent(type="text", text=f"Unknown tool: {name}")]
 
     return await handlers[name](arguments)
+
+
+if hasattr(Server, "list_tools"):
+    app = Server("conget-mcp")
+    app.list_tools()(list_tools)
+    app.call_tool()(call_tool_handler)
+else:
+    # MCP 2.x registers request handlers in the server constructor.
+    from mcp.types import CallToolResult, ListToolsResult
+
+    async def list_tools_request(_context, _params) -> ListToolsResult:
+        return ListToolsResult(tools=await list_tools())
+
+    async def call_tool_request(_context, params) -> CallToolResult:
+        content = await call_tool_handler(params.name, params.arguments or {})
+        return CallToolResult(content=content)
+
+    app = Server(
+        "conget-mcp", on_list_tools=list_tools_request, on_call_tool=call_tool_request
+    )
 
 
 async def run_async():

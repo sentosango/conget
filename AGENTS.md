@@ -47,6 +47,7 @@
         │   ├── formatters.py     # Format handlers (HTML→Markdown→Text)
         │   ├── types.py          # Typed structures (dataclasses)
         │   ├── exceptions.py     # Exception hierarchy (CongetError, HTTPError, ...)
+        │   ├── short_links.py   # Resolve known short URLs before fetcher selection
         │   └── registry.py      # Fetcher loader from entry-points
         │
         └── fetchers/            # Fetcher implementations (flat structure)

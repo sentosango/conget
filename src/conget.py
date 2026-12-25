@@ -9,6 +9,7 @@ from typing import Any, Dict, List
 
 from importlib.metadata import entry_points
 
+from src.core import short_links
 from src.core.exceptions import RateLimitError
 from src.core.config import get_default_format
 from src.core.registry import ordered_fetchers, select_best_fetcher
@@ -99,7 +100,9 @@ class Conget:
         if not self.fetchers:
             raise ValueError("No fetchers available")
 
-        return select_best_fetcher(self.fetchers, url, format)
+        return select_best_fetcher(
+            self.fetchers, short_links.resolve_short_url(url), format
+        )
 
     def fetch(
         self,
@@ -128,6 +131,8 @@ class Conget:
         if not self.fetchers:
             raise ValueError("No fetchers available")
 
+        url = short_links.resolve_short_url(url)
+
         # Select fetcher
         if fetcher_name:
             if fetcher_name not in self.fetchers:
@@ -137,7 +142,7 @@ class Conget:
                 )
             selected_name = fetcher_name
         else:
-            selected_name = self.select_fetcher(url, format)
+            selected_name = select_best_fetcher(self.fetchers, url, format)
 
         fetcher_class = self.fetchers[selected_name]
         fetcher = fetcher_class()
@@ -191,6 +196,7 @@ class Conget:
         if not self.fetchers:
             raise ValueError("No fetchers available")
 
+        url = short_links.resolve_short_url(url)
         logger.debug(f"Analyzing URL: {url}")
 
         available = []

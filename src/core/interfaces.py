@@ -5,9 +5,10 @@ import logging
 from abc import ABC, abstractmethod
 from typing import Any, Dict, Optional
 
+from src.core import short_links
 from src.core.cache import CacheManager
 from src.core.config import merge_cli_options
-from src.core.exceptions import RateLimitError
+from src.core.exceptions import FetchError, RateLimitError
 from src.core.types import FetcherMetadata, FetchResult
 
 logger = logging.getLogger(__name__)
@@ -232,8 +233,14 @@ class BaseFetcher(ABC):
             try:
                 from .config import get_default_cache_ttl
 
+                resolved_url = short_links.resolve_short_url(url)
+                if resolved_url != url and not fetcher.can_fetch(resolved_url):
+                    raise FetchError(
+                        f"Fetcher '{fetcher.metadata.name}' cannot handle URL: {resolved_url}"
+                    )
+
                 result = fetcher.fetch_with_cache(
-                    url,
+                    resolved_url,
                     output_format=format_val,
                     cache_ttl=0 if no_cache else get_default_cache_ttl(),
                     fetch_options=merged_options if merged_options else None,

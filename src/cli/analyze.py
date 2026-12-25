@@ -1,10 +1,13 @@
 """Analyze command for conget CLI."""
 
 import logging
+import sys
 from typing import Annotated, List
 
 import typer
 
+from src.core import short_links
+from src.core.exceptions import CongetError
 from src.core.registry import get_fetchers, ordered_fetchers
 from src.core.types import FetcherMatch
 
@@ -33,7 +36,15 @@ def analyze(
         print("No fetchers available")
         return
 
-    for url in urls:
+    failed = False
+    for original_url in urls:
+        try:
+            url = short_links.resolve_short_url(original_url)
+        except CongetError as e:
+            print(f"Error resolving {original_url}: {e}", file=sys.stderr)
+            failed = True
+            continue
+
         print(f"\n{url}:")
         print("-" * len(url))
 
@@ -66,3 +77,6 @@ def analyze(
                     print(
                         f"      {option_name}: {option.description} (default: {repr(option.default)})"
                     )
+
+    if failed:
+        raise SystemExit(1)

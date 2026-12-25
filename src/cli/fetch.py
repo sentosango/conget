@@ -7,6 +7,7 @@ from typing import Annotated, Any, Dict, List
 
 import typer
 
+from src.core import short_links
 from src.core.config import get_default_cache_ttl, get_default_format, merge_cli_options
 from src.core.exceptions import CongetError, HTTPError, PluginLoadError, RateLimitError
 from src.core.registry import get_fetchers, ordered_fetchers, select_best_fetcher
@@ -116,6 +117,12 @@ def fetch(
 
     if not fetchers:
         print("Error: No fetchers available", file=sys.stderr)
+        raise SystemExit(1)
+
+    try:
+        url = short_links.resolve_short_url(url)
+    except CongetError as e:
+        print(f"Error: {e}", file=sys.stderr)
         raise SystemExit(1)
 
     # List fetchers for URL if requested
