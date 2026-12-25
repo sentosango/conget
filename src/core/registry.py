@@ -68,8 +68,6 @@ def select_best_fetcher(
         raise ValueError("No fetchers available")
     for name, fetcher in ordered_fetchers(fetchers):
         metadata = fetcher.metadata
-        if not metadata.is_special and name in ("default-defuddle", "default-trafilatura"):
-            return name
         if (output_format is None or output_format in metadata.supported_formats) and fetcher.can_fetch(url):
             return name
     return next(iter(fetchers))

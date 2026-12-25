@@ -140,6 +140,7 @@ def fetch(
             print(f"    Formats: {', '.join(f['formats'])}")
         return
 
+    output_format = format or get_default_format()
     # Select fetcher
     if fetcher:
         fetcher_name = fetcher
@@ -148,11 +149,10 @@ def fetch(
             print(f"Available: {', '.join(fetchers.keys())}", file=sys.stderr)
             raise SystemExit(1)
     else:
-        fetcher_name = select_best_fetcher(fetchers, url, format)
+        fetcher_name = select_best_fetcher(fetchers, url, output_format)
 
     fetcher_class = fetchers[fetcher_name]
     fetcher_instance = fetcher_class()
-    output_format = format or get_default_format()
 
     # Validate format
     if output_format not in fetcher_instance.metadata.supported_formats:

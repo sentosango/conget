@@ -44,6 +44,8 @@
         │   ├── __init__.py
         │   ├── interfaces.py      # BaseFetcher interface
         │   ├── config.py         # Config handling (~/.config/conget/config.toml)
+        │   ├── web_content.py    # HEAD checks and bounded streaming GET
+        │   ├── content_formats.py # Non-HTML output conversion
         │   ├── formatters.py     # Format handlers (HTML→Markdown→Text)
         │   ├── types.py          # Typed structures (dataclasses)
         │   ├── exceptions.py     # Exception hierarchy (CongetError, HTTPError, ...)
@@ -52,6 +54,7 @@
         │
         └── fetchers/            # Fetcher implementations (flat structure)
             ├── __init__.py
+            ├── _web.py           # Shared generic fetcher download and conversion
             ├── default_trafilatura.py  # DefaultTrafilaturaFetcher (trafilatura)
             ├── github_repo.py    # GitHubRepoFetcher
             ├── telegram_post.py # TelegramPostFetcher

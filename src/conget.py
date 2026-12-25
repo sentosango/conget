@@ -133,6 +133,7 @@ class Conget:
 
         url = short_links.resolve_short_url(url)
 
+        output_format = format or get_default_format()
         # Select fetcher
         if fetcher_name:
             if fetcher_name not in self.fetchers:
@@ -142,11 +143,10 @@ class Conget:
                 )
             selected_name = fetcher_name
         else:
-            selected_name = select_best_fetcher(self.fetchers, url, format)
+            selected_name = select_best_fetcher(self.fetchers, url, output_format)
 
         fetcher_class = self.fetchers[selected_name]
         fetcher = fetcher_class()
-        output_format = format or get_default_format()
 
         # Validate format
         if output_format not in fetcher.metadata.supported_formats:

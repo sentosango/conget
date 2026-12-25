@@ -11,9 +11,12 @@ from typing import Any, Dict
 
 import requests
 
-from src.core.exceptions import FetchError, HTTPError, UnsupportedFormatError
+from src.core.exceptions import FetchError, UnsupportedFormatError
 from src.core.interfaces import BaseFetcher
 from src.core.types import ConfigOption, FetcherMetadata, FetchResult
+
+from src.core.web_content import download_content
+from src.fetchers._web import MAX_BYTES
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +43,7 @@ class DefaultMdFetcher(BaseFetcher):
             is_special=False,
             supported_formats=["markdown", "text"],
             config_options={
+                "max_bytes": MAX_BYTES,
                 "timeout": ConfigOption(
                     default=30, description="Request timeout in seconds"
                 ),
@@ -106,25 +110,12 @@ class DefaultMdFetcher(BaseFetcher):
         timeout = fetch_options.get("timeout", 30) if fetch_options else 30
         no_ssl = fetch_options.get("no_ssl", False) if fetch_options else False
 
-        try:
-            response = requests.get(url, timeout=timeout, verify=not no_ssl)
-            response.raise_for_status()
-        except requests.exceptions.Timeout:
-            raise FetchError(f"Request timeout for URL: {url}")
-        except requests.exceptions.SSLError:
-            raise FetchError(f"SSL error for URL: {url}")
-        except requests.exceptions.HTTPError as e:
-            raise HTTPError(
-                message=f"HTTP error for URL: {url}",
-                status_code=e.response.status_code if e.response else None,
-            )
-        except requests.exceptions.RequestException as e:
-            raise FetchError(f"Failed to fetch URL: {url}. Error: {e}")
-
-        content = response.text
-
-        # For text format, just return as-is (markdown is readable text)
-        # Could add markdown-to-text conversion if needed in the future
+        mime, content = download_content(
+            url, timeout=timeout, no_ssl=no_ssl,
+            max_bytes=(fetch_options or {}).get("max_bytes", MAX_BYTES.default),
+        )
+        if mime not in MD_CONTENT_TYPES:
+            raise FetchError(f"Expected Markdown, received {mime}")
 
         return FetchResult(
             content=content,

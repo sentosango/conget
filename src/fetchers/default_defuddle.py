@@ -6,12 +6,18 @@ extraction using the defuddle CLI utility (npx defuddle parse).
 
 import json
 import logging
+import shutil
 import subprocess
 from typing import Any, Dict
+from urllib.parse import urljoin, urlsplit
+
+from bs4 import BeautifulSoup
 
 from src.core.exceptions import FetchError, UnsupportedFormatError
 from src.core.interfaces import BaseFetcher
 from src.core.types import ConfigOption, FetcherMetadata, FetchResult
+
+from src.fetchers._web import MAX_BYTES, fetch_document
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +38,7 @@ class DefaultDefuddleFetcher(BaseFetcher):
             is_special=False,
             supported_formats=["markdown", "text", "json"],
             config_options={
+                "max_bytes": MAX_BYTES,
                 "timeout": ConfigOption(
                     default=30, description="Request timeout in seconds"
                 ),
@@ -97,7 +104,21 @@ class DefaultDefuddleFetcher(BaseFetcher):
 
         logger.info(f"Fetching {url} with defuddle (format={output_format}, timeout={timeout})")
 
-        data = self._run_defuddle(url, timeout, lang=lang)
+        downloaded = fetch_document(url, output_format, self.metadata.name, fetch_options)
+        if isinstance(downloaded, FetchResult):
+            return downloaded
+
+        # Stdin avoids a second, unbounded download. Supply the document base
+        # so Defuddle can still resolve relative links.
+        soup = BeautifulSoup(downloaded, "html.parser")
+        base = soup.find("base", href=True)
+        if base:
+            base["href"] = urljoin(url, str(base["href"]))
+        else:
+            (soup.head or soup).insert(0, soup.new_tag("base", href=url))
+        data = self._run_defuddle(url, timeout, html=str(soup), lang=lang)
+        data["url"] = url
+        data["domain"] = urlsplit(url).hostname or ""
 
         content = self._format_output(data, output_format, with_metadata=with_metadata, only_metadata=only_metadata)
 
@@ -120,10 +141,11 @@ class DefaultDefuddleFetcher(BaseFetcher):
             },
         )
 
-    def _run_defuddle(self, url: str, timeout: int, *, lang: str = "") -> dict:
+    def _run_defuddle(self, url: str, timeout: int, *, html: str, lang: str = "") -> dict:
         """Run defuddle CLI and return parsed JSON result.
 
         Args:
+            html: Downloaded document
             url: The URL to parse
             timeout: Timeout in seconds
             lang: Preferred language (BCP 47, e.g. en, ru, ja)
@@ -134,7 +156,8 @@ class DefaultDefuddleFetcher(BaseFetcher):
         Raises:
             FetchError: If defuddle is not installed or command fails
         """
-        cmd = ["npx", "defuddle", "parse", url, "--json", "--markdown"]
+        cmd = ["defuddle"] if shutil.which("defuddle") else ["npx", "defuddle"]
+        cmd.extend(["parse", "-", "--json", "--markdown"])
         if lang:
             cmd.extend(["--lang", lang])
         logger.debug(f"Running command: {' '.join(cmd)}")
@@ -142,6 +165,7 @@ class DefaultDefuddleFetcher(BaseFetcher):
         try:
             result = subprocess.run(
                 cmd,
+                input=html,
                 capture_output=True,
                 text=True,
                 timeout=timeout,

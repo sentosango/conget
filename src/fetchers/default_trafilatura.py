@@ -9,9 +9,11 @@ from typing import Any, Dict
 
 import trafilatura
 
-from src.core.exceptions import FetchError, UnsupportedFormatError
+from src.core.exceptions import UnsupportedFormatError
 from src.core.interfaces import BaseFetcher
 from src.core.types import ConfigOption, FetcherMetadata, FetchResult
+
+from src.fetchers._web import MAX_BYTES, fetch_document
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +30,7 @@ class DefaultTrafilaturaFetcher(BaseFetcher):
             is_special=False,
             supported_formats=["html", "markdown", "text", "xmltei", "json", "csv"],
             config_options={
+                "max_bytes": MAX_BYTES,
                 "include_comments": ConfigOption(
                     default=True, description="Include comments in extracted content"
                 ),
@@ -89,12 +92,9 @@ class DefaultTrafilaturaFetcher(BaseFetcher):
 
         logger.info(f"Fetching {url} with format {output_format}")
 
-        downloaded = trafilatura.fetch_url(
-            url, no_ssl=fetch_options.get("no_ssl", False) if fetch_options else False
-        )
-
-        if downloaded is None:
-            raise FetchError(f"Failed to fetch URL: {url}")
+        downloaded = fetch_document(url, output_format, self.metadata.name, fetch_options)
+        if isinstance(downloaded, FetchResult):
+            return downloaded
 
         # Map format names to trafilatura's internal names
         trafilatura_format = {
