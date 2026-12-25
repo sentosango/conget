@@ -12,6 +12,7 @@ from typing import Any
 from yt_dlp import YoutubeDL
 from yt_dlp.utils import DownloadError, ExtractorError
 
+from src.core.config import get_section_config
 from src.core.exceptions import FetchError, UnsupportedFormatError, ValidationError
 from src.core.formatters import markdown_to_text
 from src.core.interfaces import BaseFetcher
@@ -142,10 +143,11 @@ class YoutubePlaylistFetcher(BaseFetcher):
         logger.debug(f"Canonical URL: {canonical_url}")
 
         # Get options from fetch_options or use defaults from metadata
-        lang = fetch_options.get(
-            "lang",
-            self.metadata.config_options["lang"].default,
-        )
+        lang = fetch_options.get("lang")
+        if lang is None:
+            lang = get_section_config(self.metadata.name).get(
+                "lang", self.metadata.config_options["lang"].default
+            )
         with_list = fetch_options.get(
             "with_list",
             self.metadata.config_options["with_list"].default,

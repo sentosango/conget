@@ -8,11 +8,15 @@ import json
 import logging
 import re
 from typing import Any, Dict
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 import requests
 from yt_dlp import YoutubeDL
+from yt_dlp.extractor.youtube import YoutubeIE
 from yt_dlp.utils import DownloadError, ExtractorError
+from yt_dlp.utils.traversal import traverse_obj
 
+from src.core.config import get_section_config
 from src.core.exceptions import FetchError, UnsupportedFormatError, ValidationError
 from src.core.formatters import markdown_to_text
 from src.core.interfaces import BaseFetcher
@@ -57,12 +61,102 @@ def normalize_url(video_id: str) -> str:
     return f"https://www.youtube.com/watch?v={video_id}"
 
 
+class _LocalizedYoutubeIE(YoutubeIE):
+    """Keep the watch page data already fetched by yt-dlp for this video."""
+
+    initial_data = None
+
+    @classmethod
+    def ie_key(cls):
+        return YoutubeIE.ie_key()
+
+    def _download_initial_data(self, *args, **kwargs):
+        self.initial_data = super()._download_initial_data(*args, **kwargs)
+        return self.initial_data
+
+
+def _description(data: dict) -> str:
+    # YouTube indexes link labels in UTF-16 code units, including emoji.
+    content = data.get("content", "")
+    if not isinstance(content, str):
+        return ""
+    raw = content.encode("utf-16-le")
+    end = len(raw)
+    for run in reversed(data.get("commandRuns", [])):
+        if not isinstance(run, dict):
+            return ""
+        url = traverse_obj(
+            run,
+            (
+                "onTap",
+                "innertubeCommand",
+                "commandMetadata",
+                "webCommandMetadata",
+                "url",
+                {str},
+            ),
+        )
+        if not url:
+            continue
+        start = run.get("startIndex", 0) * 2
+        stop = start + run["length"] * 2
+        if not 0 <= start < stop <= end:
+            return ""
+        label = raw[start:stop].decode("utf-16-le").strip()
+        if not label.startswith(("http://", "https://", "/", "•", "www.")):
+            continue
+        url = urljoin("https://www.youtube.com", url)
+        parsed = urlsplit(url)
+        if parsed.hostname == "www.youtube.com" and parsed.path == "/redirect":
+            url = parse_qs(parsed.query).get("q", [""])[0]
+        if url.startswith(("http://", "https://")):
+            raw = raw[:start] + url.encode("utf-16-le") + raw[stop:]
+            end = start
+    return raw.decode("utf-16-le").strip()
+
+
+def _localize(info: dict, initial_data: dict | None) -> None:
+    contents = traverse_obj(
+        initial_data,
+        (
+            "contents",
+            "twoColumnWatchNextResults",
+            "results",
+            "results",
+            "contents",
+            {list},
+        ),
+    )
+    title = traverse_obj(
+        contents, (..., "videoPrimaryInfoRenderer", "title", {dict}, any)
+    )
+    if title:
+        text = "".join(traverse_obj(title, ("runs", ..., "text", {str})))
+        text = text or traverse_obj(title, ("simpleText", {str}))
+        if text and text.strip():
+            info["title"] = text.strip()
+    body = traverse_obj(
+        contents,
+        (..., "videoSecondaryInfoRenderer", "attributedDescription", {dict}, any),
+    )
+    if body:
+        try:
+            description = _description(body)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            logger.debug("Unexpected YouTube description format", exc_info=True)
+            return
+        if description:
+            info["description"] = description
+
+
 class YoutubeVideoFetcher(BaseFetcher):
     """Fetcher for YouTube video metadata.
 
     Extracts metadata from YouTube videos using yt-dlp without downloading
     the video or requiring authentication.
     """
+
+    cache_version = 2
 
     @property
     def metadata(self) -> FetcherMetadata:
@@ -132,7 +226,11 @@ class YoutubeVideoFetcher(BaseFetcher):
 
         # Use merged options from fetch_options, falling back to metadata defaults
         options = fetch_options or {}
-        lang = options.get("lang", self.metadata.config_options["lang"].default)
+        lang = options.get("lang")
+        if lang is None:
+            lang = get_section_config(self.metadata.name).get(
+                "lang", self.metadata.config_options["lang"].default
+            )
         with_subs_raw = options.get("with_subs")
 
         # Convert with_subs to boolean, handling potential string/bool values
@@ -167,7 +265,11 @@ class YoutubeVideoFetcher(BaseFetcher):
 
         try:
             with YoutubeDL(ydl_opts) as ydl:  # type: ignore[arg-type]
-                info = ydl.extract_info(canonical_url, download=False)
+                extractor = _LocalizedYoutubeIE(ydl)
+                ydl.add_info_extractor(extractor)
+                info = ydl.extract_info(
+                    canonical_url, download=False, ie_key=extractor.ie_key()
+                )
                 info_dict = ydl.sanitize_info(info)
         except (DownloadError, ExtractorError) as e:
             logger.error(f"yt-dlp error: {e}")
@@ -178,6 +280,9 @@ class YoutubeVideoFetcher(BaseFetcher):
 
         if not info_dict:
             raise FetchError(f"No metadata returned for video {video_id}")
+
+        if lang:
+            _localize(info_dict, extractor.initial_data)
 
         # Extract relevant fields
         video_data = self._extract_fields(
